@@ -52,14 +52,14 @@ body.zoomed #zoomOut { opacity: 1; pointer-events: auto; transform: translate(-5
 #cards { position: absolute; inset: 0; z-index: 1; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
 #cards:active { cursor: grabbing; }
 .card { position: absolute; left: 0; top: 0; cursor: pointer; transform-origin: 50% 50%;
-  transition: transform .6s cubic-bezier(.2,.7,.2,1), opacity .4s, width .3s, height .3s; }
+  transition: transform .5s cubic-bezier(.2,.7,.2,1), opacity .4s, width .3s, height .3s; }
 .card canvas { display: block; width: 100%; height: 100%; }
 .card .cap { position: absolute; left: 0; right: 0; top: 100%; margin-top: 8px; text-align: center; font-size: 11px; color: var(--ink-3); white-space: nowrap; transition: color .2s; }
 .card:hover .cap { color: var(--ink); }
-.card.sel { opacity: 0; pointer-events: none; transition: transform .6s cubic-bezier(.2,.7,.2,1), opacity .2s, width .6s cubic-bezier(.2,.7,.2,1), height .6s cubic-bezier(.2,.7,.2,1); }
+.card.sel { opacity: 0; pointer-events: none; transition: transform .5s cubic-bezier(.2,.7,.2,1), opacity .2s, width .5s cubic-bezier(.2,.7,.2,1), height .5s cubic-bezier(.2,.7,.2,1); }
 .card.sel.fly { opacity: 1; z-index: 2; }
 .card.sel .cap, .card.fly .cap { opacity: 0; }
-.card { transition: transform .6s cubic-bezier(.2,.7,.2,1), opacity .4s, width .6s cubic-bezier(.2,.7,.2,1), height .6s cubic-bezier(.2,.7,.2,1); }
+.card { transition: transform .5s cubic-bezier(.2,.7,.2,1), opacity .4s, width .5s cubic-bezier(.2,.7,.2,1), height .5s cubic-bezier(.2,.7,.2,1); }
 .hint { position: absolute; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--ink-3); z-index: 3; pointer-events: none; }
 .hint b { color: var(--ink); font-weight: 500; }
 

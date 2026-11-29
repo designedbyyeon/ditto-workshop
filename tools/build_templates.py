@@ -30,6 +30,8 @@ PX_PER_MM = 10            # 텍스처 해상도
 MM = 72 / 25.4            # pt per mm
 BOOK_ORDER = ["춘향전", "낯선 여인의 키스"]
 TITLE_H = {"춘향전": 15, "낯선 여인의 키스": 12}       # 레터링 시안 기본 높이 (mm)
+CREDIT_FIX = {"춘향전"}          # 앞표지 아래 저자/역자 줄: 중복 항목을 빼고 가운데로 다시 배치
+CREDIT_GAP_MM = 9.0                # 항목 사이 간격 (낯선 여인의 키스와 같은 리듬)
 PHOTO_FROM = {"춘향전": "낯선 여인의 키스"}            # 사진 자리를 다른 책 템플릿과 같은 위치·크기로
 
 
@@ -81,7 +83,42 @@ def photo_rects(doc_path):
     return [r for r in rs if not r.is_empty and r.width > 2 and r.height > 2]
 
 
-def render_face(doc_path, page_no, out_dir, face, extra_panels=None):
+def fix_credits(page, foil, zoom):
+    """앞표지 아래 작은 글자 줄(저자·역자)에서 같은 글자 항목을 하나만 남기고, 줄 전체를 가로 가운데로."""
+    spans = [s for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]
+             if s["text"].strip() and s["size"] < 10 and s["bbox"][1] > page.rect.height * 0.8]
+    spans.sort(key=lambda s: s["bbox"][0])
+    keep, seen = [], set()
+    for sp in spans:
+        t = sp["text"].strip()
+        if t not in seen:
+            seen.add(t); keep.append(sp)
+    if not spans:
+        return foil
+    h, w = foil.shape
+    m = 0.8 * PX_PER_MM
+    box = lambda sp: [int(round(v * zoom)) for v in sp["bbox"]]
+    crops = []
+    for sp in keep:
+        x0, y0, x1, y1 = box(sp)
+        X0, Y0, X1, Y1 = max(0, int(x0 - m)), max(0, int(y0 - m)), min(w, int(x1 + m)), min(h, int(y1 + m))
+        crops.append((x0 - X0, x1 - x0, Y0, foil[Y0:Y1, X0:X1].copy()))
+    for sp in spans:
+        x0, y0, x1, y1 = box(sp)
+        foil[max(0, int(y0 - m)):min(h, int(y1 + m)), max(0, int(x0 - m)):min(w, int(x1 + m))] = 0
+    gap = CREDIT_GAP_MM * PX_PER_MM
+    total = sum(c[1] for c in crops) + gap * (len(crops) - 1)
+    x = w / 2 - total / 2
+    for off, iw, Y0, cr in crops:
+        X0 = int(round(x - off))
+        a, b = max(0, X0), min(w, X0 + cr.shape[1])
+        foil[Y0:Y0 + cr.shape[0], a:b] = np.maximum(foil[Y0:Y0 + cr.shape[0], a:b], cr[:, a - X0:b - X0])
+        x += iw + gap
+    print(f"    저자·역자 줄 정리: {' / '.join(s['text'].strip() for s in keep)}")
+    return foil
+
+
+def render_face(doc_path, page_no, out_dir, face, extra_panels=None, credit_fix=False):
     """Return dict describing the generated face textures."""
     doc = pymupdf.open(doc_path)
     page = doc[page_no]
@@ -109,6 +146,8 @@ def render_face(doc_path, page_no, out_dir, face, extra_panels=None):
     pix = page.get_pixmap(matrix=mat, alpha=True)
     foil = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., -1].astype(np.float32) / 255.0
     h, w = foil.shape
+    if credit_fix:
+        foil = fix_credits(page, foil.copy(), zoom)
 
     panel = np.zeros_like(foil)
     if full_alpha is not None:
@@ -311,7 +350,8 @@ def build():
                 continue
             faces = {}
             for face, pno in pages.items():
-                faces[face] = render_face(f, pno, out_dir, face, extra if face == "front" else None)
+                faces[face] = render_face(f, pno, out_dir, face, extra if face == "front" else None,
+                                          face == "front" and bdir.name in CREDIT_FIX)
             if ink is not None and "front" in faces:
                 put_title(out_dir, faces["front"], ink, TITLE_H.get(bdir.name), top_mm)
             make_thumb(out_dir, faces)

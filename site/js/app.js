@@ -28,7 +28,7 @@ const state = {
   gloss: 80, deboss: 0.25, titleH: null,   // 박 광택(유광 80)·형압 깊이(0.25mm)는 고정
 };
 let manifest = { books: [] };
-const fronts = new Map();        // 시안 id -> 앞표지 이미지
+const fronts = new Map();        // "책 id/시안 id" -> 앞표지 이미지
 const DEMO = +(new URLSearchParams(location.search).get('demo') ?? 0); // 테스트: 같은 시안을 반복 배치할 개수 (?demo=7)
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -88,6 +88,7 @@ function resize() {
   controls.minDistance = baseDist * 0.22;
   controls.maxDistance = baseDist;          // 축소는 처음 크기까지만
   if (!tween && !moved) goView(curView, true);
+  invalidate();
 }
 
 const ELEV = THREE.MathUtils.degToRad(11);
@@ -134,9 +135,14 @@ controls.addEventListener('start', () => {
   $$('#views button').forEach((b) => b.classList.remove('on'));
 });
 
+// 필요할 때만 그림: 돌리기·확대·전환·설정 변경·화면 이동이 있을 때만 (가만히 있을 때는 GPU를 쉬게 함)
+let needFrames = 2, lastView = '';
+function invalidate(n = 2) { needFrames = Math.max(needFrames, n); }
+controls.addEventListener('change', () => invalidate());
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
+  const busy = !!tween || !!spin;
   stepTween(dt);
   controls.update(dt);
   // 확대할수록 책을 화면 가운데로 옮기고, 다른 UI는 흐리게
@@ -148,11 +154,15 @@ renderer.setAnimationLoop(() => {
   zoomUI(z);
   const e = z * z * (3 - 2 * z);
   cx += (W / 2 - cx) * e; cy += (H / 2 - cy) * e;
+  const view = `${W}|${H}|${cx.toFixed(1)}|${cy.toFixed(1)}`;
+  if (view !== lastView) { lastView = view; invalidate(); }
+  if (!busy && needFrames <= 0) return;
+  needFrames--;
   camera.setViewOffset(W, H, W / 2 - cx, H / 2 - cy, W, H);
   // 시안 전환: 책이 옆에서 돌아 들어옴
   if (spin && inst) {
     // 정면(평면 카드와 같은 모습)에서 기본 각도로 돌아서며 입체가 됨
-    spin.t = Math.min(1, spin.t + dt / 0.8);
+    spin.t = Math.min(1, spin.t + dt / 0.65);
     const k = 1 - Math.pow(1 - spin.t, 3);
     inst.rotation.y = BOOK_ROT * k;
     if (spin.t >= 1) spin = null;
@@ -315,21 +325,26 @@ function setCard(cards, v, x, y, w, h, a, selected = false) {
 
 // 카드 표지 칠하기 (표지색 + 박색)
 let cardsQueued = false;
+let cardsKey = '';
+const cardsSig = () => JSON.stringify([state.cover, foilSpec()]) + $$('.card', cardsBox).map((c) => c.dataset.id + (c._painted ? '+' : '')).join();
 function paintCards() {
+  if (cardsSig() === cardsKey) return;
   if (cardsQueued) return;
   cardsQueued = true;
   requestAnimationFrame(() => {
     cardsQueued = false;
     const fs = foilSpec();
     for (const c of $$('.card', cardsBox)) {
-      const f = fronts.get(c.dataset.id);
+      const f = fronts.get(state.book + "/" + c.dataset.id);
       if (!f) continue;
       const W = Math.round(Math.min(360, (c._w || 120) * Math.min(2, devicePixelRatio || 1) * 1.1));
       const src = paintCard(f, W, { cover: state.cover, foil: fs.color, foilOn: fs.on, metal: fs.metal > 0.5 });
       const cv = $('canvas', c);
       cv.width = src.width; cv.height = src.height;
       cv.getContext('2d').drawImage(src, 0, 0);
+      c._painted = true;
     }
+    cardsKey = cardsSig();
   });
 }
 
@@ -338,7 +353,7 @@ function titleOrig() { const v = currentVariant(); const t = v && v.faces.front 
 function titleScale() { const o = titleOrig(); return o && state.titleH ? state.titleH / o : 1; }
 let titleSrc = null;                 // 레터링 원본 (고해상도)
 function renderTitle() {
-  const f = fronts.get(state.variant);
+  const f = fronts.get(state.book + "/" + state.variant);
   const box = $('.letter', ring);
   box.classList.toggle('none', !(f && f.title));
   if (!(f && f.title)) return;
@@ -385,6 +400,7 @@ function apply() {
   sizeTitle();
   syncUI(fs);
   writeHash();
+  invalidate();
 }
 
 // ---------------- UI ----------------
@@ -426,7 +442,7 @@ async function selectBook(id) {
   cardsBox.innerHTML = '';
   $$('.note', ring).forEach((n) => n.remove());
   if (b && !b.variants.length) ring.append(el('p', { class: 'note' }, '시안 준비 중'));
-  await Promise.all((b ? b.variants : []).map(async (v) => { if (!fronts.has(v.id)) fronts.set(v.id, await loadFront(v)); }));
+  await Promise.all((b ? b.variants : []).map(async (v) => { const k = b.id + "/" + v.id; if (!fronts.has(k)) fronts.set(k, await loadFront(v)); }));
   await selectVariant(b && b.variants[0] ? b.variants[0].id : null);
 }
 
@@ -453,7 +469,7 @@ async function selectVariant(id, keepTitle = false) {
   else $('#loading').classList.add('show');
   viewport.style.visibility = v ? '' : 'hidden';
   hint.style.visibility = v ? '' : 'hidden';
-  await Promise.all([book.setVariant(v), fly ? wait(640) : null]);
+  await Promise.all([book.setVariant(v), fly ? wait(540) : null]);
   if (my !== selToken) return;
   $('#loading').classList.remove('show');
   renderTitle();
@@ -615,6 +631,19 @@ function screenshot() {
   }
   goView('home', true);
   document.body.classList.add('ready');
+  // 나머지 시안(다른 책 포함)을 미리 받아 둠 → 시안·책 전환 때 기다리지 않음
+  setTimeout(async () => {
+    for (const b of manifest.books) {
+      for (const v of b.variants) {
+        const q = '?' + (v.mtime || '');
+        for (const f of Object.values(v.faces || {})) {
+          if (f.mask) book.tex(f.mask + q, false);
+          if (f.title) book.tex(f.title.mask + q, false);
+        }
+        const k = b.id + "/" + v.id; if (!fronts.has(k)) { try { fronts.set(k, await loadFront(v)); } catch { /* 다음에 다시 */ } }
+      }
+    }
+  }, 400);
 })();
 
 // ---------------- 시안 원호 스와이프 ----------------
