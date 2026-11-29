@@ -29,6 +29,8 @@ OUT = ROOT / "site" / "data"
 PX_PER_MM = 10            # 텍스처 해상도
 MM = 72 / 25.4            # pt per mm
 BOOK_ORDER = ["춘향전", "낯선 여인의 키스"]
+TITLE_H = {"춘향전": 15, "낯선 여인의 키스": 12}       # 레터링 시안 기본 높이 (mm)
+PHOTO_FROM = {"춘향전": "낯선 여인의 키스"}            # 사진 자리를 다른 책 템플릿과 같은 위치·크기로
 
 
 def natural_key(s):
@@ -70,7 +72,16 @@ def save_rgb(arr3, path):
     Image.fromarray((np.clip(arr3, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB").save(path, optimize=True)
 
 
-def render_face(doc_path, page_no, out_dir, face):
+def photo_rects(doc_path):
+    """템플릿 앞표지의 사진(배치 이미지) 자리 (pt 좌표)"""
+    doc = pymupdf.open(doc_path)
+    page = doc[classify_pages(doc)["front"]]
+    rs = [pymupdf.Rect(i["bbox"]) & page.rect for i in page.get_image_info()]
+    doc.close()
+    return [r for r in rs if not r.is_empty and r.width > 2 and r.height > 2]
+
+
+def render_face(doc_path, page_no, out_dir, face, extra_panels=None):
     """Return dict describing the generated face textures."""
     doc = pymupdf.open(doc_path)
     page = doc[page_no]
@@ -108,6 +119,9 @@ def render_face(doc_path, page_no, out_dir, face):
         panel = np.clip(full_alpha - foil, 0, 1) * box
         from scipy.ndimage import binary_fill_holes
         panel = binary_fill_holes(panel > 0.5).astype(np.float32)
+    for r in extra_panels or []:   # 다른 템플릿에서 가져온 사진 자리: 흰 사각형 판
+        x0, y0, x1, y1 = [int(round(v * zoom)) for v in (r.x0, r.y0, r.x1, r.y1)]
+        panel[max(0, y0):min(h, y1), max(0, x0):min(w, x1)] = 1.0
 
     title = None
     if title_rect is not None:
@@ -138,6 +152,7 @@ def render_face(doc_path, page_no, out_dir, face):
     return res
 
 
+TITLE_SS = 3   # 레터링 시안은 표지보다 3배 해상도로 (상단 1도 레터링을 선명하게)
 LABEL_RE = re.compile(r"^[A-Za-z]{1,2}(-?\d+)?$")
 
 
@@ -165,7 +180,7 @@ def title_drafts(book_name):
     for lb in labels:   # 라벨 글자는 지우고 레터링만 남김
         page.add_redact_annot(pymupdf.Rect(lb["bbox"]))
     page.apply_redactions(images=0, graphics=0)
-    zoom = PX_PER_MM / MM
+    zoom = PX_PER_MM * TITLE_SS / MM
     out = []
     for name, u in bands:
         clip = pymupdf.Rect(u.x0 - 2 * MM, u.y0 - 2 * MM, u.x1 + 2 * MM, u.y1 + 2 * MM) & page.rect
@@ -180,12 +195,14 @@ def title_drafts(book_name):
     return out
 
 
-def put_title(out_dir, face, ink):
+def put_title(out_dir, face, ink, height_mm=None):
     """앞표지 제목 자리에 레터링 시안을 끼움: 원래 제목의 왼쪽(가운데 정렬이면 가운데)과 세로 가운데에 맞춤."""
     w, h = face["w"], face["h"]
     pad = 6
     old = face.get("title")
-    ih, iw = ink.shape
+    # 표지 위 크기(px): 기본 높이가 있으면 그 높이로, 없으면 그린 크기 그대로. 마스크는 고해상도 그대로 저장
+    ih = height_mm * PX_PER_MM if height_mm else ink.shape[0] / TITLE_SS
+    iw = ih * ink.shape[1] / ink.shape[0]
     if old:
         rx, ry, rw, rh = old["rect"]
         ox0, oy0 = rx * w + pad, ry * h + pad
@@ -195,10 +212,13 @@ def put_title(out_dir, face, ink):
         iy0 = oy0 + oh / 2 - ih / 2
     else:
         ix0, iy0 = (w - iw) / 2, h * 0.3
-    ix0, iy0 = int(round(ix0)), int(round(iy0))
-    tf = np.zeros((ih + 2 * pad, iw + 2 * pad), np.float32)
-    tf[pad:pad + ih, pad:pad + iw] = ink
-    save_rgb(np.stack([tf, deboss_height(tf, np.zeros_like(tf)), np.zeros_like(tf)], -1), out_dir / "title_mask.png")
+    k = ink.shape[0] / ih                    # 마스크 px / 표지 px
+    pm = int(round(pad * k))
+    tf = np.zeros((ink.shape[0] + 2 * pm, ink.shape[1] + 2 * pm), np.float32)
+    tf[pm:pm + ink.shape[0], pm:pm + ink.shape[1]] = ink
+    pad = pm / k
+    hgt = np.clip(gaussian_filter(tf, 1.1 * k) * 1.15, 0, 1)   # 형압 높이: 표지 해상도와 같은 흐림
+    save_rgb(np.stack([tf, hgt, np.zeros_like(tf)], -1), out_dir / "title_mask.png")
     face["title"] = {
         "mask": "title_mask.png",
         "rect": [(ix0 - pad) / w, (iy0 - pad) / h, (iw + 2 * pad) / w, (ih + 2 * pad) / h],
@@ -220,9 +240,11 @@ def make_thumb(out_dir, faces):
     foil, panel = m[..., 0], m[..., 2]
     t = faces["front"].get("title")
     if t:
-        tm = np.asarray(Image.open(out_dir / t["mask"]).convert("RGB")).astype(np.float32)[..., 0] / 255
         H, W = foil.shape
         x0, y0 = int(round(t["rect"][0] * W)), int(round(t["rect"][1] * H))
+        tsz = (max(1, int(round(t["rect"][2] * W))), max(1, int(round(t["rect"][3] * H))))
+        tm = np.asarray(Image.open(out_dir / t["mask"]).convert("RGB").resize(tsz, Image.LANCZOS)).astype(np.float32)[..., 0] / 255
+        tm = tm[:max(0, H - y0), :max(0, W - x0)]
         foil[y0:y0 + tm.shape[0], x0:x0 + tm.shape[1]] = np.maximum(foil[y0:y0 + tm.shape[0], x0:x0 + tm.shape[1]], tm)
     bg = np.array([0.91, 0.91, 0.9]); ink = np.array([0.08, 0.08, 0.08]); white = np.array([0.99, 0.99, 0.98])
     img = bg * (1 - foil[..., None]) + ink * foil[..., None]
@@ -265,6 +287,7 @@ def build():
         else:
             files = sorted([f for f in bdir.iterdir() if f.suffix.lower() in (".ai", ".pdf")], key=lambda f: natural_key(f.stem)) if bdir.exists() else []
             jobs = [(f, f.stem, None) for f in files]
+        extra = photo_rects(template_for(SRC / PHOTO_FROM[bdir.name])) if bdir.name in PHOTO_FROM and template_for(SRC / PHOTO_FROM[bdir.name]) else None
         for f, vname, ink in jobs:
             vid = slug(vname)
             out_dir = OUT / book["id"] / vid
@@ -279,9 +302,9 @@ def build():
                 continue
             faces = {}
             for face, pno in pages.items():
-                faces[face] = render_face(f, pno, out_dir, face)
+                faces[face] = render_face(f, pno, out_dir, face, extra if face == "front" else None)
             if ink is not None and "front" in faces:
-                put_title(out_dir, faces["front"], ink)
+                put_title(out_dir, faces["front"], ink, TITLE_H.get(bdir.name))
             make_thumb(out_dir, faces)
             for old in out_dir.glob("*_photo.jpg"):
                 old.unlink(missing_ok=True)

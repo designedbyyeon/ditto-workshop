@@ -336,25 +336,33 @@ function paintCards() {
 // ---------------- 레터링 (상단 1도) ----------------
 function titleOrig() { const v = currentVariant(); const t = v && v.faces.front && v.faces.front.title; return t ? t.ink_mm[1] : null; }
 function titleScale() { const o = titleOrig(); return o && state.titleH ? state.titleH / o : 1; }
+let titleSrc = null;                 // 레터링 원본 (고해상도)
 function renderTitle() {
   const f = fronts.get(state.variant);
   const box = $('.letter', ring);
   box.classList.toggle('none', !(f && f.title));
   if (!(f && f.title)) return;
-  const src = paintTitle(f);
-  const cv = $('#titleCanvas');
-  cv.width = src.width; cv.height = src.height;
-  cv.getContext('2d').drawImage(src, 0, 0);
+  titleSrc = paintTitle(f);
+  $('#titleCanvas').width = 0;
   layout();
 }
 function sizeTitle() {
   const vw = innerWidth, vh = innerHeight;
   const compact = isCompact();
   const base = compact ? 64 : Math.max(40, Math.min(64, vh * 0.065));
-  const cv = $('#titleCanvas');
+  const cv = $('#titleCanvas'), src = titleSrc;
   let h = base;                      // 레터링 확인용: 크기 조절과 무관하게 고정
-  if (cv.width) h = Math.min(h, (compact ? vw * 0.7 : vw - 40) * cv.height / cv.width);   // compact: 폭의 70%
+  if (src) h = Math.min(h, (compact ? vw * 0.7 : vw - 40) * src.height / src.width);   // compact: 폭의 70%
   $('#letterArt').style.setProperty('--lh', `${h}px`);
+  if (!src) return;
+  // 화면 크기에 맞춰 고품질로 줄여 그림 (가는 획이 깨지지 않게)
+  const ch = Math.min(src.height, Math.round(h * Math.min(3, devicePixelRatio || 1)));
+  const cw = Math.round(ch * src.width / src.height);
+  if (cv.width === cw && cv.height === ch) return;
+  cv.width = cw; cv.height = ch;
+  const g = cv.getContext('2d');
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(src, 0, 0, cw, ch);
 }
 
 // ---------------- 적용 ----------------
@@ -536,8 +544,8 @@ function screenshot() {
   camera.setViewOffset(W0, H0, W0 / 2 - vw / 2, H0 / 2 - vh / 2, vw, vh);
   renderer.render(scene, camera);
   const src = renderer.domElement;
-  const tcv = $('#titleCanvas');
-  const hasT = !$('.letter', ring).classList.contains('none') && tcv.width;
+  const tcv = titleSrc;
+  const hasT = !$('.letter', ring).classList.contains('none') && tcv;
   const tH = hasT ? Math.round(src.height * 0.11) : 0;
   const tW = hasT ? Math.round(tH * tcv.width / tcv.height) : 0;
   const pad = Math.round(src.height * 0.08);
@@ -546,6 +554,7 @@ function screenshot() {
   out.height = src.height + (hasT ? tH + pad : 0) + pad * 2;
   const g = out.getContext('2d');
   g.fillStyle = '#f4f4f2'; g.fillRect(0, 0, out.width, out.height);
+  g.imageSmoothingQuality = 'high';
   if (hasT) g.drawImage(tcv, (out.width - tW) / 2, pad, tW, tH);
   g.drawImage(src, (out.width - src.width) / 2, pad + (hasT ? tH + pad : 0));
   renderer.setPixelRatio(pr); resize();
