@@ -119,11 +119,22 @@ input[type=range]:disabled { opacity: .3; }
 body:not(.ready) .ring, body:not(.ready) .letter { visibility: hidden; }
 
 /* 모바일: 페이지 스크롤 */
-@media (max-width: 760px) {
-  html, body { height: auto; }
-  .app { height: auto; min-height: 100%; overflow: visible; }
-  .top { padding: 12px 12px 0; }
-  .letter { padding: 22px 16px 4px; }
-  .ring { overflow: hidden; }
-}
+/* compact: 폰 / 세로로 긴 창 (JS가 html.compact 지정). 페이지 스크롤 */
+html.compact, html.compact body { height: auto; }
+.compact .app { height: auto; min-height: 100%; overflow: visible; }
+.compact .top { padding: 12px 12px 0; }
+.compact .letter { padding: 22px 16px 4px; }
+.compact .card .cap { display: none; }
+#selInfo { display: none; position: absolute; left: 0; right: 0; text-align: center; pointer-events: none; }
+.compact #selInfo { display: block; }
+#selInfo .nm { font-size: 13px; font-weight: 500; }
+#selInfo .nm span { color: var(--ink-3); font-weight: 400; }
+#selInfo .dots { display: flex; justify-content: center; gap: 6px; margin-top: 9px; }
+#selInfo .dots i { width: 6px; height: 6px; border-radius: 3px; background: #cfcfcb; transition: width .3s, background .3s; }
+#selInfo .dots i.on { width: 18px; background: var(--ink); }
+.compact .panel { width: min(440px, calc(100% - 40px)); }
+.compact .row { grid-template-columns: 70px 1fr 58px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.compact .actions { gap: 6px; }
+.compact .seg button { padding: 5px 8px; }
+.compact .ghost, .compact .solid { padding: 7px 11px; }

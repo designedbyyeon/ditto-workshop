@@ -172,18 +172,27 @@ function zoomUI(z) {
 const ring = $('#ring'), panel = $('#panel'), cardsBox = $('#cards'), hint = $('#hint');
 let geo = null;
 
+function isCompact() {
+  const w = innerWidth, h = innerHeight;
+  return w < 760 || w / h < 0.8;                                        // 폰, 세로로 긴 창
+}
 function currentBook() { return manifest.books.find((b) => b.id === state.book); }
 function currentVariant() { const b = currentBook(); return b && b.variants.find((v) => v.id === state.variant); }
 
 function layout() {
   const W = ring.clientWidth;
   if (!W) return;
-  const mobile = W < 760;
+  const mobile = isCompact();
+  document.documentElement.classList.toggle('compact', mobile);
   const ph = panel.offsetHeight;
   let H, selH, top, gap;
   if (mobile) {
-    selH = Math.min(W * 0.92, 420) * 0.78;
-    top = 8; gap = 0; H = 0;
+    // 책을 크게: 폭의 약 56% (세로로 긴 데스크톱 창은 화면 높이도 고려)
+    selH = Math.min(W * 0.56, 360, innerHeight * 0.36) * 195 / 135;
+    // 세로로 긴 창: 남는 높이만큼 내용 전체를 세로 가운데로
+    const contentH = selH + 62 + 34 + ph + 36;
+    top = Math.max(18, (innerHeight - ring.offsetTop - contentH) / 2);
+    gap = 0; H = 0;
   } else {
     H = ring.clientHeight;
     gap = 88;
@@ -194,7 +203,7 @@ function layout() {
   const cx = W / 2;
 
   // 3D 뷰포트: 책 자리보다 넉넉하게 (돌렸을 때 잘리지 않도록)
-  const vpH = selH * 1.08, vpW = Math.min(W, selH * 0.95);
+  const vpH = selH * 1.08, vpW = mobile ? selH * 135 / 195 * 1.08 : Math.min(W, selH * 0.95);
   Object.assign(viewport.style, { left: `${cx - vpW / 2}px`, top: `${top + selH / 2 - vpH / 2}px`, width: `${vpW}px`, height: `${vpH}px` });
   slot = { x: cx, y: top + selH / 2, h: selH };
 
@@ -236,27 +245,34 @@ function layout() {
     left.forEach((v, i) => place(v, i + 1, -1));
     right.forEach((v, i) => place(v, i + 1, 1));
   } else {
-    // 모바일: 책 아래 완만한 원호 한 줄
-    const others = [...left].reverse().concat(right);
-    const n = others.length;
-    const cardH = Math.min(104, (W - 40) / Math.max(n, 4) / 0.69 * 0.86), cardW = cardH * 135 / 195;
-    const R = W * 1.6, pitch = Math.min(cardW * 1.16, (W - 32 - cardW) / Math.max(1, n - 1));
-    const y0 = top + selH + 54 + cardH / 2;
-    others.forEach((v, i) => {
-      const dx = (i - (n - 1) / 2) * pitch;
-      const a = Math.asin(dx / R);
-      const y = y0 + R * (1 - Math.cos(a));
-      setCard(cards, v, cx + dx, y, cardW, cardH, a);
-      bottom = Math.max(bottom, y + cardH / 2 + 22);
-    });
+    // compact: 이전/다음 시안만 화면 가장자리에 살짝 (평면, 투명도 없음). 나머지는 화면 밖에서 대기
+    const cardW = selW * 0.64, cardH = cardW * 195 / 135;
+    const peek = Math.min(cardW * 0.4, Math.max(18, (W - selW) / 2 - 14));
+    const y = top + selH * 0.46;
+    const px = (k) => (k < 0 ? peek - cardW / 2 + (k + 1) * cardW * 1.1 : W - peek + cardW / 2 + (k - 1) * cardW * 1.1);
+    left.forEach((v, i) => setCard(cards, v, px(-(i + 1)), y, cardW, cardH, 0));
+    right.forEach((v, i) => setCard(cards, v, px(i + 1), y, cardW, cardH, 0));
+    bottom = top + selH;
+  }
+  // 선택 시안 이름 + 위치 점 (compact 전용)
+  let info = $('#selInfo', cardsBox);
+  if (!info) { info = el('div', { id: 'selInfo' }, el('p', { class: 'nm' }), el('div', { class: 'dots' })); cardsBox.append(info); }
+  if (mobile && n > 0) {
+    const cur = vars[si];
+    info.querySelector('.nm').innerHTML = `${cur ? cur.name : ''} <span>· ${si + 1} / ${n}</span>`;
+    const dots = info.querySelector('.dots');
+    if (dots.children.length !== n) { dots.innerHTML = ''; for (let i = 0; i < n; i++) dots.append(el('i')); }
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === si));
+    info.style.top = `${top + selH + 22}px`;
+    bottom = top + selH + 22 + 40;
   }
   // 선택된 시안 카드는 가운데로 숨김 (전환 애니메이션용)
   const sel = currentVariant();
   if (sel) setCard(cards, sel, cx, top + selH / 2, selW, selH, 0, true);
   for (const [id, c] of cards) if (!vars.some((v) => v.id === id)) c.remove();
 
-  hint.style.top = `${top + selH + (mobile ? 22 : 40)}px`;
-  const panelTop = mobile ? bottom + 28 : top + selH + gap;
+  hint.style.top = `${mobile ? bottom + 2 : top + selH + 40}px`;
+  const panelTop = mobile ? bottom + 34 : top + selH + gap;
   panel.style.top = `${panelTop}px`;
   if (mobile) ring.style.height = `${panelTop + ph + 36}px`; else ring.style.height = '';
   geo = { mobile, selH };
@@ -323,10 +339,11 @@ function renderTitle() {
 }
 function sizeTitle() {
   const vw = innerWidth, vh = innerHeight;
-  const base = vw < 760 ? Math.min(48, vw * 0.1) : Math.max(40, Math.min(64, vh * 0.065));
+  const compact = isCompact();
+  const base = compact ? 64 : Math.max(40, Math.min(64, vh * 0.065));
   const cv = $('#titleCanvas');
   let h = base;                      // 레터링 확인용: 크기 조절과 무관하게 고정
-  if (cv.width) h = Math.min(h, (vw - 40) * cv.height / cv.width);   // 화면 폭을 넘지 않게
+  if (cv.width) h = Math.min(h, (compact ? vw * 0.7 : vw - 40) * cv.height / cv.width);   // compact: 폭의 70%
   $('#letterArt').style.setProperty('--lh', `${h}px`);
 }
 
