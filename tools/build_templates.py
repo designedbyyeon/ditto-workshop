@@ -195,7 +195,7 @@ def title_drafts(book_name):
     return out
 
 
-def put_title(out_dir, face, ink, height_mm=None):
+def put_title(out_dir, face, ink, height_mm=None, top_mm=None):
     """앞표지 제목 자리에 레터링 시안을 끼움: 원래 제목의 왼쪽(가운데 정렬이면 가운데)과 세로 가운데에 맞춤."""
     w, h = face["w"], face["h"]
     pad = 6
@@ -210,6 +210,8 @@ def put_title(out_dir, face, ink, height_mm=None):
         centered = abs((ox0 + ow / 2) - w / 2) < w * 0.04
         ix0 = (ox0 + ow / 2 - iw / 2) if centered else ox0
         iy0 = oy0 + oh / 2 - ih / 2
+        if top_mm is not None:   # 사진과의 간격을 다른 책에 맞춘 경우: 위치(윗변) 지정
+            iy0 = top_mm * PX_PER_MM
     else:
         ix0, iy0 = (w - iw) / 2, h * 0.3
     k = ink.shape[0] / ih                    # 마스크 px / 표지 px
@@ -223,6 +225,7 @@ def put_title(out_dir, face, ink, height_mm=None):
         "mask": "title_mask.png",
         "rect": [(ix0 - pad) / w, (iy0 - pad) / h, (iw + 2 * pad) / w, (ih + 2 * pad) / h],
         "ink_mm": [round(iw / PX_PER_MM, 2), round(ih / PX_PER_MM, 2)],
+        "ink_top_mm": round(iy0 / PX_PER_MM, 2),
     }
 
 
@@ -275,7 +278,10 @@ def build():
     for b in BOOK_ORDER:   # 템플릿 폴더가 없어도 루트 템플릿 + 레터링 시안이 있으면 포함
         if not any(d.name == b for d in dirs) and (ROOT / f"template - {b}.ai").exists():
             dirs.append(SRC / b)
-    dirs.sort(key=lambda d: (BOOK_ORDER.index(d.name) if d.name in BOOK_ORDER else 99, natural_key(d.name)))
+    order = lambda d: (BOOK_ORDER.index(d.name) if d.name in BOOK_ORDER else 99, natural_key(d.name))
+    # 사진 자리를 빌려 오는 책은 원본 책 다음에 처리 (제목-사진 간격을 원본에서 재기 위해)
+    dirs.sort(key=lambda d: (d.name in PHOTO_FROM, order(d)))
+    gap_mm = {}   # 책 -> 사진 아랫변과 제목 윗변 사이 (mm)
     for bdir in dirs:
         book = {"id": slug(bdir.name), "name": bdir.name, "variants": []}
         drafts = title_drafts(bdir.name)
@@ -288,6 +294,9 @@ def build():
             files = sorted([f for f in bdir.iterdir() if f.suffix.lower() in (".ai", ".pdf")], key=lambda f: natural_key(f.stem)) if bdir.exists() else []
             jobs = [(f, f.stem, None) for f in files]
         extra = photo_rects(template_for(SRC / PHOTO_FROM[bdir.name])) if bdir.name in PHOTO_FROM and template_for(SRC / PHOTO_FROM[bdir.name]) else None
+        top_mm = None
+        if extra and PHOTO_FROM[bdir.name] in gap_mm:
+            top_mm = max(r.y1 for r in extra) / MM + gap_mm[PHOTO_FROM[bdir.name]]
         for f, vname, ink in jobs:
             vid = slug(vname)
             out_dir = OUT / book["id"] / vid
@@ -304,7 +313,7 @@ def build():
             for face, pno in pages.items():
                 faces[face] = render_face(f, pno, out_dir, face, extra if face == "front" else None)
             if ink is not None and "front" in faces:
-                put_title(out_dir, faces["front"], ink, TITLE_H.get(bdir.name))
+                put_title(out_dir, faces["front"], ink, TITLE_H.get(bdir.name), top_mm)
             make_thumb(out_dir, faces)
             for old in out_dir.glob("*_photo.jpg"):
                 old.unlink(missing_ok=True)
@@ -321,6 +330,13 @@ def build():
             })
             print(f"  + {bdir.name} / {vname}  ({', '.join(faces)})")
         books.append(book)
+        tpl = template_for(bdir)
+        if tpl and book["variants"] and "title" in book["variants"][0]["faces"].get("front", {}):
+            ph = photo_rects(tpl)
+            t = book["variants"][0]["faces"]["front"]["title"]
+            if ph and "ink_top_mm" in t:
+                gap_mm[bdir.name] = t["ink_top_mm"] - max(r.y1 for r in ph) / MM
+                print(f"    사진-제목 간격 {gap_mm[bdir.name]:.1f}mm")
     # 삭제된 시안 폴더 정리
     keep = {(b["id"], v["id"]) for b in books for v in b["variants"]}
     for bd in [d for d in OUT.iterdir() if d.is_dir()]:
@@ -329,6 +345,7 @@ def build():
                 shutil.rmtree(vd, ignore_errors=True)
         if not any(bd.iterdir()):
             shutil.rmtree(bd, ignore_errors=True)
+    books.sort(key=lambda b: order(SRC / b["name"]))
     (OUT / "manifest.json").write_text(json.dumps({"books": books}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"완료: {sum(len(b['variants']) for b in books)}개 시안 -> {OUT}")
 
