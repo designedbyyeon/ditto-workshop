@@ -14,7 +14,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 input { font: inherit; color: inherit; }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
-.app { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden;
+.app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden;
   padding-top: env(safe-area-inset-top, 0px); }
 
 /* 상단 */
@@ -24,7 +24,9 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 .tabs button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 
 /* 레터링 1도 */
-.letter { display: flex; justify-content: center; padding: 28px 20px 8px; }
+/* 위치는 JS가 지정: 상단 탭과 가운데 책 사이 한가운데 */
+.letter { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-direction: column; align-items: center; padding: 0 20px; pointer-events: none; }
+.letter .vname { font-size: 12px; font-weight: 500; color: var(--ink-3); letter-spacing: .02em; line-height: 16px; height: 16px; margin-bottom: 12px; white-space: nowrap; }
 .letter .art { height: var(--lh, 64px); display: flex; align-items: center; justify-content: center; position: relative; min-width: 1px; }
 .letter canvas { height: 100%; width: auto; display: block; transition: height .15s; }
 .letter .empty { display: none; font-size: 15px; color: var(--ink-3); }
@@ -42,7 +44,8 @@ body.zoomed #viewport { position: fixed; left: 0 !important; top: 0 !important; 
 
 /* 확대하면 다른 UI는 자연스럽게 흐려짐 */
 .top, .letter, #cards, .panel, .hint { opacity: calc(1 - var(--z, 0)); filter: blur(calc(var(--z, 0) * 10px)); }
-.top, .letter { position: relative; z-index: 3; }
+.top { position: relative; z-index: 3; }
+.letter { z-index: 3; }
 body.zoomed .top, body.zoomed .letter, body.zoomed #cards, body.zoomed .panel { pointer-events: none; }
 #zoomOut { position: fixed; left: 50%; bottom: max(28px, env(safe-area-inset-bottom, 0px)); transform: translate(-50%, 8px); z-index: 21; opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s; box-shadow: 0 6px 20px -8px rgba(0,0,0,.4); }
 body.zoomed #zoomOut { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
@@ -61,8 +64,8 @@ body.zoomed #zoomOut { opacity: 1; pointer-events: auto; transform: translate(-5
 .hint b { color: var(--ink); font-weight: 500; }
 
 /* 원 안쪽 컨트롤 */
-.panel { position: absolute; left: 50%; transform: translateX(-50%); width: min(440px, calc(100% - 32px)); display: grid; gap: 10px; z-index: 3; }
-.row { display: grid; grid-template-columns: 74px 1fr 62px; align-items: center; gap: 10px; min-height: 26px; }
+.panel { position: absolute; left: 50%; transform: translateX(-50%); width: min(480px, calc(100% - 32px)); display: grid; gap: 10px; z-index: 3; }
+.row { display: grid; grid-template-columns: 96px 1fr 62px; align-items: center; gap: 10px; min-height: 26px; }
 .lab { font-size: 11px; color: #666; white-space: nowrap; }
 .val { font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .val input { width: 38px; border: 0; background: none; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; padding: 0; -moz-appearance: textfield; }
@@ -123,7 +126,7 @@ body:not(.ready) .ring, body:not(.ready) .letter { visibility: hidden; }
 html.compact, html.compact body { height: auto; }
 .compact .app { height: auto; min-height: 100%; overflow: visible; }
 .compact .top { padding: 12px 12px 0; }
-.compact .letter { padding: 22px 16px 4px; }
+.compact .letter { padding: 0 16px; }
 .compact .card .cap { display: none; }
 #selInfo { display: none; position: absolute; left: 0; right: 0; text-align: center; pointer-events: none; }
 .compact #selInfo { display: block; }
@@ -132,8 +135,8 @@ html.compact, html.compact body { height: auto; }
 #selInfo .dots { display: flex; justify-content: center; gap: 6px; margin-top: 9px; }
 #selInfo .dots i { width: 6px; height: 6px; border-radius: 3px; background: #cfcfcb; transition: width .3s, background .3s; }
 #selInfo .dots i.on { width: 18px; background: var(--ink); }
-.compact .panel { width: min(440px, calc(100% - 40px)); }
-.compact .row { grid-template-columns: 70px 1fr 58px; }
+.compact .panel { width: min(480px, calc(100% - 32px)); }
+.compact .row { grid-template-columns: 92px 1fr 58px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .compact .actions { gap: 6px; }
 .compact .seg button { padding: 5px 8px; }

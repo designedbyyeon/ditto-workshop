@@ -25,11 +25,11 @@ const BOOK_H = 390;              // 모델 높이 (0.5mm 단위)
 const state = {
   book: null, variant: null, cover: '#161616',
   foil: 'gold', foilCustom: '#e9c472',
-  gloss: 70, deboss: 0.3, titleH: null,
+  gloss: 80, deboss: 0.25, titleH: null,   // 박 광택(유광 80)·형압 깊이(0.25mm)는 고정
 };
 let manifest = { books: [] };
 const fronts = new Map();        // 시안 id -> 앞표지 이미지
-const DEMO = +(new URLSearchParams(location.search).get('demo') ?? 7); // 테스트: 같은 시안을 반복 배치할 개수 (0 = 끔)
+const DEMO = +(new URLSearchParams(location.search).get('demo') ?? 0); // 테스트: 같은 시안을 반복 배치할 개수 (?demo=7)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -86,7 +86,7 @@ function resize() {
   camera.updateProjectionMatrix();
   baseDist = (BOOK_H * h / slot.h) / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   controls.minDistance = baseDist * 0.22;
-  controls.maxDistance = baseDist * 1.5;
+  controls.maxDistance = baseDist;          // 축소는 처음 크기까지만
   if (!tween && !moved) goView(curView, true);
 }
 
@@ -185,20 +185,30 @@ function layout() {
   const mobile = isCompact();
   document.documentElement.classList.toggle('compact', mobile);
   const ph = panel.offsetHeight;
+  // 레터링(시안 이름 + 레터링): 상단 탭과 책 사이 한가운데. head = 레터링 + 위아래 여백
+  sizeTitle();
+  const v0 = currentVariant();
+  $('#letterName').textContent = v0 ? v0.name : '';
+  const letterBox = $('.letter', ring);
+  const Lb = letterBox.offsetHeight;
   let H, selH, top, gap;
   if (mobile) {
     // 책을 크게: 폭의 약 56% (세로로 긴 데스크톱 창은 화면 높이도 고려)
     selH = Math.min(W * 0.56, 360, innerHeight * 0.36) * 195 / 135;
-    // 세로로 긴 창: 남는 높이만큼 내용 전체를 세로 가운데로
+    const head = Lb + 2 * 34;
+    // 세로로 긴 창: 남는 높이를 위아래로 나눔
     const contentH = selH + 62 + 34 + ph + 36;
-    top = Math.max(18, (innerHeight - ring.offsetTop - contentH) / 2);
+    top = head + Math.max(0, (innerHeight - ring.offsetTop - head - contentH) / 2);
     gap = 0; H = 0;
   } else {
     H = ring.clientHeight;
     gap = 88;
-    selH = Math.max(220, Math.min(H * 0.52, 400, H - ph - gap - 40));
-    top = Math.max(24, (H - (selH + gap + ph)) / 2 - 6);
+    const m = Math.max(26, Math.min(52, H * 0.05));
+    const head = Lb + 2 * m;
+    selH = Math.max(220, Math.min(H * 0.5, 400, H - head - ph - gap - 24));
+    top = head + Math.max(0, (H - head - (selH + gap + ph)) / 2 - 6);
   }
+  letterBox.style.top = `${Math.round((top - Lb) / 2)}px`;
   const selW = selH * 135 / 195;
   const cx = W / 2;
 
@@ -328,14 +338,14 @@ function titleOrig() { const v = currentVariant(); const t = v && v.faces.front 
 function titleScale() { const o = titleOrig(); return o && state.titleH ? state.titleH / o : 1; }
 function renderTitle() {
   const f = fronts.get(state.variant);
-  const box = $('.letter');
+  const box = $('.letter', ring);
   box.classList.toggle('none', !(f && f.title));
   if (!(f && f.title)) return;
   const src = paintTitle(f);
   const cv = $('#titleCanvas');
   cv.width = src.width; cv.height = src.height;
   cv.getContext('2d').drawImage(src, 0, 0);
-  sizeTitle();
+  layout();
 }
 function sizeTitle() {
   const vw = innerWidth, vh = innerHeight;
@@ -381,8 +391,6 @@ function buildStaticUI() {
   cust.addEventListener('click', () => { state.foil = 'custom'; apply(); });
   fsw.append(cust);
   $('#foilPicker').addEventListener('input', (e) => { state.foilCustom = e.target.value; state.foil = 'custom'; apply(); });
-  $('#gloss').addEventListener('input', (e) => { state.gloss = +e.target.value; apply(); });
-  $('#deboss').addEventListener('input', (e) => { state.deboss = +e.target.value; apply(); });
   const setTitleH = (v) => {
     const o = titleOrig(); if (!o) return;
     const mm = Math.max(+$('#titleH').min, Math.min(+$('#titleH').max, Math.round(v * 10) / 10));
@@ -461,11 +469,6 @@ function syncUI(fs) {
   $$('#foilSwatches .foil').forEach((b) => b.classList.toggle('on', b.dataset.id === state.foil));
   $('#foilPicker').value = state.foilCustom;
   $('#foilName').textContent = state.foil === 'custom' ? state.foilCustom.toUpperCase() : fs.name;
-  $('#gloss').value = state.gloss;
-  $('#glossVal').textContent = state.gloss >= 60 ? `유광 ${state.gloss}` : state.gloss >= 30 ? `반광 ${state.gloss}` : `무광 ${state.gloss}`;
-  $('#gloss').disabled = state.foil === 'blind';
-  $('#deboss').value = state.deboss;
-  $('#debossVal').textContent = state.deboss.toFixed(2) + 'mm';
   const o = titleOrig();
   ['#titleH', '#titleHNum'].forEach((q) => { $(q).disabled = !o; });
   if (o) {
@@ -474,7 +477,7 @@ function syncUI(fs) {
     $('#titleH').value = state.titleH;
     if (document.activeElement !== $('#titleHNum')) $('#titleHNum').value = state.titleH.toFixed(1);
   } else $('#titleHNum').value = '';
-  ['#titleH', '#gloss', '#deboss'].forEach((q) => setRange($(q)));
+  setRange($('#titleH'));
 }
 
 // ---------------- 링크 / 캡처 ----------------
@@ -499,7 +502,6 @@ function readHash() {
     look: {
       foil: FOILS.some((f) => f.id === p[3]) || p[3] === 'custom' ? p[3] : 'gold',
       foilCustom: /^[0-9a-f]{6}$/i.test(p[4] || '') ? '#' + p[4].toLowerCase() : state.foilCustom,
-      gloss: Math.max(0, Math.min(100, +p[5] || 0)), deboss: Math.max(0, Math.min(0.6, (+p[6] || 0) / 100)),
     },
     titleH: +p[7] > 0 ? +p[7] / 10 : null,
   };
@@ -535,7 +537,7 @@ function screenshot() {
   renderer.render(scene, camera);
   const src = renderer.domElement;
   const tcv = $('#titleCanvas');
-  const hasT = !$('.letter').classList.contains('none') && tcv.width;
+  const hasT = !$('.letter', ring).classList.contains('none') && tcv.width;
   const tH = hasT ? Math.round(src.height * 0.11) : 0;
   const tW = hasT ? Math.round(tH * tcv.width / tcv.height) : 0;
   const pad = Math.round(src.height * 0.08);
@@ -591,8 +593,7 @@ function screenshot() {
   $('#zoomOut').addEventListener('click', () => goView(curView));
   setupSwipe();
   buildBookTabs();
-  new ResizeObserver(() => { layout(); sizeTitle(); }).observe(ring);
-  addEventListener('resize', sizeTitle);
+  new ResizeObserver(() => layout()).observe(ring);
   const fromHash = readHash();
   if (fromHash) {
     Object.assign(state, fromHash.look);

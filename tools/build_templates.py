@@ -7,6 +7,10 @@ AI 파일 규칙 (PDF 호환 저장 필수)
   - 대지 3 : 뒤표지   (135 x 195 mm)
   - 텍스트/벡터(배경 없음) = 형압 + 박
   - 배치된 이미지          = 표지에 붙이는 사진(인쇄물), 살짝 눌러 앉힌 형태로 표현
+레터링 시안 (선택)
+  - title design/<책 이름>_title.ai : 대지 하나에 "A", "B-1" 같은 라벨 + 그 아래 레터링
+  - 라벨마다 시안 하나가 됨: 표지 템플릿의 제목 자리를 그 레터링으로 바꿔 끼움
+  - 표지 템플릿: 루트의 "template - <책 이름>.ai" → 없으면 templates/<책 이름>/ 의 첫 파일
 사용법:  python tools/build_templates.py   (또는 build.bat 더블클릭)
 """
 import json, re, shutil, sys, warnings
@@ -20,6 +24,7 @@ from scipy.ndimage import gaussian_filter
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "templates"
+TITLES = ROOT / "title design"
 OUT = ROOT / "site" / "data"
 PX_PER_MM = 10            # 텍스처 해상도
 MM = 72 / 25.4            # pt per mm
@@ -133,6 +138,82 @@ def render_face(doc_path, page_no, out_dir, face):
     return res
 
 
+LABEL_RE = re.compile(r"^[A-Za-z]{1,2}(-?\d+)?$")
+
+
+def title_drafts(book_name):
+    """title design/<책>_title.ai -> [(라벨, 레터링 잉크 배열(0~1), 잉크 mm)]"""
+    f = next((TITLES / f"{book_name}_title{ext}" for ext in (".ai", ".pdf") if (TITLES / f"{book_name}_title{ext}").exists()), None)
+    if not f:
+        return []
+    doc = pymupdf.open(f)
+    page = doc[0]
+    spans = [s for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"] if s["text"].strip()]
+    labels = sorted([s for s in spans if LABEL_RE.match(s["text"].strip()) and s["size"] <= 16], key=lambda s: s["bbox"][1])
+    big = [pymupdf.Rect(s["bbox"]) for s in spans if s not in labels]
+    draws = [pymupdf.Rect(d["rect"]) for d in page.get_drawings() if d["rect"].width < page.rect.width * 0.95]
+    bands = []
+    for i, lb in enumerate(labels):
+        y0 = lb["bbox"][1]
+        y1 = labels[i + 1]["bbox"][1] if i + 1 < len(labels) else page.rect.y1
+        rs = [r for r in draws + big if y0 <= (r.y0 + r.y1) / 2 < y1]
+        if rs:
+            u = pymupdf.Rect(rs[0])
+            for r in rs[1:]:
+                u |= r
+            bands.append((lb["text"].strip(), u))
+    for lb in labels:   # 라벨 글자는 지우고 레터링만 남김
+        page.add_redact_annot(pymupdf.Rect(lb["bbox"]))
+    page.apply_redactions(images=0, graphics=0)
+    zoom = PX_PER_MM / MM
+    out = []
+    for name, u in bands:
+        clip = pymupdf.Rect(u.x0 - 2 * MM, u.y0 - 2 * MM, u.x1 + 2 * MM, u.y1 + 2 * MM) & page.rect
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=True)
+        a = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., -1].astype(np.float32) / 255.0
+        ys, xs = np.where(a > 0.05)
+        if not len(ys):
+            continue
+        a = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        out.append((name, a))
+    doc.close()
+    return out
+
+
+def put_title(out_dir, face, ink):
+    """앞표지 제목 자리에 레터링 시안을 끼움: 원래 제목의 왼쪽(가운데 정렬이면 가운데)과 세로 가운데에 맞춤."""
+    w, h = face["w"], face["h"]
+    pad = 6
+    old = face.get("title")
+    ih, iw = ink.shape
+    if old:
+        rx, ry, rw, rh = old["rect"]
+        ox0, oy0 = rx * w + pad, ry * h + pad
+        ow, oh = rw * w - 2 * pad, rh * h - 2 * pad
+        centered = abs((ox0 + ow / 2) - w / 2) < w * 0.04
+        ix0 = (ox0 + ow / 2 - iw / 2) if centered else ox0
+        iy0 = oy0 + oh / 2 - ih / 2
+    else:
+        ix0, iy0 = (w - iw) / 2, h * 0.3
+    ix0, iy0 = int(round(ix0)), int(round(iy0))
+    tf = np.zeros((ih + 2 * pad, iw + 2 * pad), np.float32)
+    tf[pad:pad + ih, pad:pad + iw] = ink
+    save_rgb(np.stack([tf, deboss_height(tf, np.zeros_like(tf)), np.zeros_like(tf)], -1), out_dir / "title_mask.png")
+    face["title"] = {
+        "mask": "title_mask.png",
+        "rect": [(ix0 - pad) / w, (iy0 - pad) / h, (iw + 2 * pad) / w, (ih + 2 * pad) / h],
+        "ink_mm": [round(iw / PX_PER_MM, 2), round(ih / PX_PER_MM, 2)],
+    }
+
+
+def template_for(bdir):
+    root = next((ROOT / f"template - {bdir.name}{e}" for e in (".ai", ".pdf") if (ROOT / f"template - {bdir.name}{e}").exists()), None)
+    if root:
+        return root
+    files = sorted([f for f in bdir.iterdir() if f.suffix.lower() in (".ai", ".pdf")], key=lambda f: natural_key(f.stem)) if bdir.exists() else []
+    return files[0] if files else None
+
+
 def make_thumb(out_dir, faces):
     """썸네일: 회색 바탕 + 검은 글자 + 흰 사각형."""
     m = np.asarray(Image.open(out_dir / faces["front"]["mask"]).convert("RGB")).astype(np.float32) / 255
@@ -169,12 +250,23 @@ def build():
     OUT.mkdir(parents=True, exist_ok=True)
     books = []
     dirs = [d for d in SRC.iterdir() if d.is_dir()] if SRC.exists() else []
+    for b in BOOK_ORDER:   # 템플릿 폴더가 없어도 루트 템플릿 + 레터링 시안이 있으면 포함
+        if not any(d.name == b for d in dirs) and (ROOT / f"template - {b}.ai").exists():
+            dirs.append(SRC / b)
     dirs.sort(key=lambda d: (BOOK_ORDER.index(d.name) if d.name in BOOK_ORDER else 99, natural_key(d.name)))
     for bdir in dirs:
         book = {"id": slug(bdir.name), "name": bdir.name, "variants": []}
-        files = sorted([f for f in bdir.iterdir() if f.suffix.lower() in (".ai", ".pdf")], key=lambda f: natural_key(f.stem))
-        for f in files:
-            vid = slug(f.stem)
+        drafts = title_drafts(bdir.name)
+        tpl = template_for(bdir)
+        if drafts and tpl:
+            # 템플릿 하나 + 레터링 시안 여러 개
+            jobs = [(tpl, f"시안 {name}", ink) for name, ink in drafts]
+            print(f"  {bdir.name}: 템플릿 {tpl.name} + 레터링 시안 {len(drafts)}개")
+        else:
+            files = sorted([f for f in bdir.iterdir() if f.suffix.lower() in (".ai", ".pdf")], key=lambda f: natural_key(f.stem)) if bdir.exists() else []
+            jobs = [(f, f.stem, None) for f in files]
+        for f, vname, ink in jobs:
+            vid = slug(vname)
             out_dir = OUT / book["id"] / vid
             out_dir.mkdir(parents=True, exist_ok=True)
             try:
@@ -188,6 +280,8 @@ def build():
             faces = {}
             for face, pno in pages.items():
                 faces[face] = render_face(f, pno, out_dir, face)
+            if ink is not None and "front" in faces:
+                put_title(out_dir, faces["front"], ink)
             make_thumb(out_dir, faces)
             for old in out_dir.glob("*_photo.jpg"):
                 old.unlink(missing_ok=True)
@@ -197,12 +291,12 @@ def build():
                 if v.get("title"):
                     v["title"]["mask"] = base + v["title"]["mask"]
             book["variants"].append({
-                "id": vid, "name": f.stem, "thumb": base + "thumb.jpg",
+                "id": vid, "name": vname, "thumb": base + "thumb.jpg",
                 "size_mm": [round(info.width / MM, 1), round(info.height / MM, 1)],
                 "faces": faces,
                 "mtime": int(f.stat().st_mtime),
             })
-            print(f"  + {bdir.name} / {f.stem}  ({', '.join(faces)})")
+            print(f"  + {bdir.name} / {vname}  ({', '.join(faces)})")
         books.append(book)
     # 삭제된 시안 폴더 정리
     keep = {(b["id"], v["id"]) for b in books for v in b["variants"]}

@@ -19,7 +19,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 input { font: inherit; color: inherit; }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
-.app { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden;
+.app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden;
   padding-top: env(safe-area-inset-top, 0px); }
 
 /* 상단 */
@@ -29,7 +29,9 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 .tabs button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 
 /* 레터링 1도 */
-.letter { display: flex; justify-content: center; padding: 28px 20px 8px; }
+/* 위치는 JS가 지정: 상단 탭과 가운데 책 사이 한가운데 */
+.letter { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-direction: column; align-items: center; padding: 0 20px; pointer-events: none; }
+.letter .vname { font-size: 12px; font-weight: 500; color: var(--ink-3); letter-spacing: .02em; line-height: 16px; height: 16px; margin-bottom: 12px; white-space: nowrap; }
 .letter .art { height: var(--lh, 64px); display: flex; align-items: center; justify-content: center; position: relative; min-width: 1px; }
 .letter canvas { height: 100%; width: auto; display: block; transition: height .15s; }
 .letter .empty { display: none; font-size: 15px; color: var(--ink-3); }
@@ -47,7 +49,8 @@ body.zoomed #viewport { position: fixed; left: 0 !important; top: 0 !important; 
 
 /* 확대하면 다른 UI는 자연스럽게 흐려짐 */
 .top, .letter, #cards, .panel, .hint { opacity: calc(1 - var(--z, 0)); filter: blur(calc(var(--z, 0) * 10px)); }
-.top, .letter { position: relative; z-index: 3; }
+.top { position: relative; z-index: 3; }
+.letter { z-index: 3; }
 body.zoomed .top, body.zoomed .letter, body.zoomed #cards, body.zoomed .panel { pointer-events: none; }
 #zoomOut { position: fixed; left: 50%; bottom: max(28px, env(safe-area-inset-bottom, 0px)); transform: translate(-50%, 8px); z-index: 21; opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s; box-shadow: 0 6px 20px -8px rgba(0,0,0,.4); }
 body.zoomed #zoomOut { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
@@ -66,8 +69,8 @@ body.zoomed #zoomOut { opacity: 1; pointer-events: auto; transform: translate(-5
 .hint b { color: var(--ink); font-weight: 500; }
 
 /* 원 안쪽 컨트롤 */
-.panel { position: absolute; left: 50%; transform: translateX(-50%); width: min(440px, calc(100% - 32px)); display: grid; gap: 10px; z-index: 3; }
-.row { display: grid; grid-template-columns: 74px 1fr 62px; align-items: center; gap: 10px; min-height: 26px; }
+.panel { position: absolute; left: 50%; transform: translateX(-50%); width: min(480px, calc(100% - 32px)); display: grid; gap: 10px; z-index: 3; }
+.row { display: grid; grid-template-columns: 96px 1fr 62px; align-items: center; gap: 10px; min-height: 26px; }
 .lab { font-size: 11px; color: #666; white-space: nowrap; }
 .val { font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .val input { width: 38px; border: 0; background: none; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; padding: 0; -moz-appearance: textfield; }
@@ -128,7 +131,7 @@ body:not(.ready) .ring, body:not(.ready) .letter { visibility: hidden; }
 html.compact, html.compact body { height: auto; }
 .compact .app { height: auto; min-height: 100%; overflow: visible; }
 .compact .top { padding: 12px 12px 0; }
-.compact .letter { padding: 22px 16px 4px; }
+.compact .letter { padding: 0 16px; }
 .compact .card .cap { display: none; }
 #selInfo { display: none; position: absolute; left: 0; right: 0; text-align: center; pointer-events: none; }
 .compact #selInfo { display: block; }
@@ -137,8 +140,8 @@ html.compact, html.compact body { height: auto; }
 #selInfo .dots { display: flex; justify-content: center; gap: 6px; margin-top: 9px; }
 #selInfo .dots i { width: 6px; height: 6px; border-radius: 3px; background: #cfcfcb; transition: width .3s, background .3s; }
 #selInfo .dots i.on { width: 18px; background: var(--ink); }
-.compact .panel { width: min(440px, calc(100% - 40px)); }
-.compact .row { grid-template-columns: 70px 1fr 58px; }
+.compact .panel { width: min(480px, calc(100% - 32px)); }
+.compact .row { grid-template-columns: 92px 1fr 58px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .compact .actions { gap: 6px; }
 .compact .seg button { padding: 5px 8px; }
@@ -152,11 +155,11 @@ html.compact, html.compact body { height: auto; }
     <div id="bookTabs" class="tabs"></div>
   </header>
 
-  <section class="letter">
-    <div class="art" id="letterArt"><canvas id="titleCanvas"></canvas></div>
-  </section>
-
   <main class="ring" id="ring">
+    <section class="letter">
+      <p class="vname" id="letterName"></p>
+      <div class="art" id="letterArt"><canvas id="titleCanvas"></canvas></div>
+    </section>
     <div id="viewport"><div id="loading"><span></span></div></div>
     <div id="cards"></div>
     <p class="hint" id="hint"><b>드래그로 돌려 보기</b> · 확대해서 질감 보기</p>
@@ -168,19 +171,9 @@ html.compact, html.compact body { height: auto; }
         <span class="val" id="foilName"></span>
       </div>
       <div class="row">
-        <span class="lab">레터링 크기</span>
+        <span class="lab">레터링 크기(높이)</span>
         <input type="range" id="titleH" min="4" max="20" step="0.1" aria-label="제목 높이">
         <span class="val"><input type="number" id="titleHNum" step="0.1" inputmode="decimal" aria-label="제목 높이 mm">mm</span>
-      </div>
-      <div class="row">
-        <span class="lab">박 광택</span>
-        <input type="range" id="gloss" min="0" max="100" step="1" aria-label="박 광택">
-        <span class="val" id="glossVal"></span>
-      </div>
-      <div class="row">
-        <span class="lab">형압 깊이</span>
-        <input type="range" id="deboss" min="0" max="0.6" step="0.05" aria-label="형압 깊이">
-        <span class="val" id="debossVal"></span>
       </div>
       <div class="actions">
         <div class="seg" id="views">
@@ -871,11 +864,11 @@ const BOOK_H = 390;              // 모델 높이 (0.5mm 단위)
 const state = {
   book: null, variant: null, cover: '#161616',
   foil: 'gold', foilCustom: '#e9c472',
-  gloss: 70, deboss: 0.3, titleH: null,
+  gloss: 80, deboss: 0.25, titleH: null,   // 박 광택(유광 80)·형압 깊이(0.25mm)는 고정
 };
 let manifest = { books: [] };
 const fronts = new Map();        // 시안 id -> 앞표지 이미지
-const DEMO = +(new URLSearchParams(location.search).get('demo') ?? 7); // 테스트: 같은 시안을 반복 배치할 개수 (0 = 끔)
+const DEMO = +(new URLSearchParams(location.search).get('demo') ?? 0); // 테스트: 같은 시안을 반복 배치할 개수 (?demo=7)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -932,7 +925,7 @@ function resize() {
   camera.updateProjectionMatrix();
   baseDist = (BOOK_H * h / slot.h) / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   controls.minDistance = baseDist * 0.22;
-  controls.maxDistance = baseDist * 1.5;
+  controls.maxDistance = baseDist;          // 축소는 처음 크기까지만
   if (!tween && !moved) goView(curView, true);
 }
 
@@ -1031,20 +1024,30 @@ function layout() {
   const mobile = isCompact();
   document.documentElement.classList.toggle('compact', mobile);
   const ph = panel.offsetHeight;
+  // 레터링(시안 이름 + 레터링): 상단 탭과 책 사이 한가운데. head = 레터링 + 위아래 여백
+  sizeTitle();
+  const v0 = currentVariant();
+  $('#letterName').textContent = v0 ? v0.name : '';
+  const letterBox = $('.letter', ring);
+  const Lb = letterBox.offsetHeight;
   let H, selH, top, gap;
   if (mobile) {
     // 책을 크게: 폭의 약 56% (세로로 긴 데스크톱 창은 화면 높이도 고려)
     selH = Math.min(W * 0.56, 360, innerHeight * 0.36) * 195 / 135;
-    // 세로로 긴 창: 남는 높이만큼 내용 전체를 세로 가운데로
+    const head = Lb + 2 * 34;
+    // 세로로 긴 창: 남는 높이를 위아래로 나눔
     const contentH = selH + 62 + 34 + ph + 36;
-    top = Math.max(18, (innerHeight - ring.offsetTop - contentH) / 2);
+    top = head + Math.max(0, (innerHeight - ring.offsetTop - head - contentH) / 2);
     gap = 0; H = 0;
   } else {
     H = ring.clientHeight;
     gap = 88;
-    selH = Math.max(220, Math.min(H * 0.52, 400, H - ph - gap - 40));
-    top = Math.max(24, (H - (selH + gap + ph)) / 2 - 6);
+    const m = Math.max(26, Math.min(52, H * 0.05));
+    const head = Lb + 2 * m;
+    selH = Math.max(220, Math.min(H * 0.5, 400, H - head - ph - gap - 24));
+    top = head + Math.max(0, (H - head - (selH + gap + ph)) / 2 - 6);
   }
+  letterBox.style.top = `${Math.round((top - Lb) / 2)}px`;
   const selW = selH * 135 / 195;
   const cx = W / 2;
 
@@ -1174,14 +1177,14 @@ function titleOrig() { const v = currentVariant(); const t = v && v.faces.front 
 function titleScale() { const o = titleOrig(); return o && state.titleH ? state.titleH / o : 1; }
 function renderTitle() {
   const f = fronts.get(state.variant);
-  const box = $('.letter');
+  const box = $('.letter', ring);
   box.classList.toggle('none', !(f && f.title));
   if (!(f && f.title)) return;
   const src = paintTitle(f);
   const cv = $('#titleCanvas');
   cv.width = src.width; cv.height = src.height;
   cv.getContext('2d').drawImage(src, 0, 0);
-  sizeTitle();
+  layout();
 }
 function sizeTitle() {
   const vw = innerWidth, vh = innerHeight;
@@ -1227,8 +1230,6 @@ function buildStaticUI() {
   cust.addEventListener('click', () => { state.foil = 'custom'; apply(); });
   fsw.append(cust);
   $('#foilPicker').addEventListener('input', (e) => { state.foilCustom = e.target.value; state.foil = 'custom'; apply(); });
-  $('#gloss').addEventListener('input', (e) => { state.gloss = +e.target.value; apply(); });
-  $('#deboss').addEventListener('input', (e) => { state.deboss = +e.target.value; apply(); });
   const setTitleH = (v) => {
     const o = titleOrig(); if (!o) return;
     const mm = Math.max(+$('#titleH').min, Math.min(+$('#titleH').max, Math.round(v * 10) / 10));
@@ -1307,11 +1308,6 @@ function syncUI(fs) {
   $$('#foilSwatches .foil').forEach((b) => b.classList.toggle('on', b.dataset.id === state.foil));
   $('#foilPicker').value = state.foilCustom;
   $('#foilName').textContent = state.foil === 'custom' ? state.foilCustom.toUpperCase() : fs.name;
-  $('#gloss').value = state.gloss;
-  $('#glossVal').textContent = state.gloss >= 60 ? `유광 ${state.gloss}` : state.gloss >= 30 ? `반광 ${state.gloss}` : `무광 ${state.gloss}`;
-  $('#gloss').disabled = state.foil === 'blind';
-  $('#deboss').value = state.deboss;
-  $('#debossVal').textContent = state.deboss.toFixed(2) + 'mm';
   const o = titleOrig();
   ['#titleH', '#titleHNum'].forEach((q) => { $(q).disabled = !o; });
   if (o) {
@@ -1320,7 +1316,7 @@ function syncUI(fs) {
     $('#titleH').value = state.titleH;
     if (document.activeElement !== $('#titleHNum')) $('#titleHNum').value = state.titleH.toFixed(1);
   } else $('#titleHNum').value = '';
-  ['#titleH', '#gloss', '#deboss'].forEach((q) => setRange($(q)));
+  setRange($('#titleH'));
 }
 
 // ---------------- 링크 / 캡처 ----------------
@@ -1345,7 +1341,6 @@ function readHash() {
     look: {
       foil: FOILS.some((f) => f.id === p[3]) || p[3] === 'custom' ? p[3] : 'gold',
       foilCustom: /^[0-9a-f]{6}$/i.test(p[4] || '') ? '#' + p[4].toLowerCase() : state.foilCustom,
-      gloss: Math.max(0, Math.min(100, +p[5] || 0)), deboss: Math.max(0, Math.min(0.6, (+p[6] || 0) / 100)),
     },
     titleH: +p[7] > 0 ? +p[7] / 10 : null,
   };
@@ -1381,7 +1376,7 @@ function screenshot() {
   renderer.render(scene, camera);
   const src = renderer.domElement;
   const tcv = $('#titleCanvas');
-  const hasT = !$('.letter').classList.contains('none') && tcv.width;
+  const hasT = !$('.letter', ring).classList.contains('none') && tcv.width;
   const tH = hasT ? Math.round(src.height * 0.11) : 0;
   const tW = hasT ? Math.round(tH * tcv.width / tcv.height) : 0;
   const pad = Math.round(src.height * 0.08);
@@ -1437,8 +1432,7 @@ function screenshot() {
   $('#zoomOut').addEventListener('click', () => goView(curView));
   setupSwipe();
   buildBookTabs();
-  new ResizeObserver(() => { layout(); sizeTitle(); }).observe(ring);
-  addEventListener('resize', sizeTitle);
+  new ResizeObserver(() => layout()).observe(ring);
   const fromHash = readHash();
   if (fromHash) {
     Object.assign(state, fromHash.look);

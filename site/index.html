@@ -19,11 +19,11 @@
     <div id="bookTabs" class="tabs"></div>
   </header>
 
-  <section class="letter">
-    <div class="art" id="letterArt"><canvas id="titleCanvas"></canvas></div>
-  </section>
-
   <main class="ring" id="ring">
+    <section class="letter">
+      <p class="vname" id="letterName"></p>
+      <div class="art" id="letterArt"><canvas id="titleCanvas"></canvas></div>
+    </section>
     <div id="viewport"><div id="loading"><span></span></div></div>
     <div id="cards"></div>
     <p class="hint" id="hint"><b>드래그로 돌려 보기</b> · 확대해서 질감 보기</p>
@@ -35,19 +35,9 @@
         <span class="val" id="foilName"></span>
       </div>
       <div class="row">
-        <span class="lab">레터링 크기</span>
+        <span class="lab">레터링 크기(높이)</span>
         <input type="range" id="titleH" min="4" max="20" step="0.1" aria-label="제목 높이">
         <span class="val"><input type="number" id="titleHNum" step="0.1" inputmode="decimal" aria-label="제목 높이 mm">mm</span>
-      </div>
-      <div class="row">
-        <span class="lab">박 광택</span>
-        <input type="range" id="gloss" min="0" max="100" step="1" aria-label="박 광택">
-        <span class="val" id="glossVal"></span>
-      </div>
-      <div class="row">
-        <span class="lab">형압 깊이</span>
-        <input type="range" id="deboss" min="0" max="0.6" step="0.05" aria-label="형압 깊이">
-        <span class="val" id="debossVal"></span>
       </div>
       <div class="actions">
         <div class="seg" id="views">
