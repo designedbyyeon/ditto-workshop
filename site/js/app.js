@@ -45,6 +45,12 @@ function el(tag, attrs = {}, ...children) {
   return e;
 }
 
+// 화면 높이: 휴대폰에서 스크롤로 주소창이 접혔다 펴져도 변하지 않는 값 (100lvh)
+// → 스크롤할 때 책 크기·위치가 바뀌거나 3D 화면이 늘어나 보이지 않게
+const vhProbe = el('div', { style: 'position:fixed;left:0;top:0;width:0;height:100vh;height:100lvh;visibility:hidden;pointer-events:none' });
+document.body.append(vhProbe);
+function viewH() { return vhProbe.offsetHeight || window.innerHeight; }
+
 // ---------------- 3D (가운데 책 한 권) ----------------
 const viewport = $('#viewport');
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: false });
@@ -79,7 +85,7 @@ let baseDist = 1800;             // 책 높이가 slot.h 픽셀로 보이는 거
 let slot = { x: 0, y: 0, h: 300 }; // 가운데 책 자리 (ring 기준 중심, 책 높이 px)
 let inst = null, spin = null;
 function resize() {
-  const w = innerWidth, h = innerHeight;
+  const w = innerWidth, h = viewH();
   if (!w || !h) return;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
@@ -146,7 +152,7 @@ renderer.setAnimationLoop(() => {
   stepTween(dt);
   controls.update(dt);
   // 확대할수록 책을 화면 가운데로 옮기고, 다른 UI는 흐리게
-  const W = innerWidth, H = innerHeight;
+  const W = innerWidth, H = viewH();
   const r = ring.getBoundingClientRect();
   let cx = r.left + slot.x, cy = r.top + slot.y;
   const dist = camera.position.distanceTo(controls.target);
@@ -183,7 +189,7 @@ const ring = $('#ring'), panel = $('#panel'), cardsBox = $('#cards'), hint = $('
 let geo = null;
 
 function isCompact() {
-  const w = innerWidth, h = innerHeight;
+  const w = innerWidth, h = viewH();
   return w < 760 || w / h < 0.8;                                        // 폰, 세로로 긴 창
 }
 function currentBook() { return manifest.books.find((b) => b.id === state.book); }
@@ -204,11 +210,11 @@ function layout() {
   let H, selH, top, gap;
   if (mobile) {
     // 책을 크게: 폭의 약 56% (세로로 긴 데스크톱 창은 화면 높이도 고려)
-    selH = Math.min(W * 0.56, 360, innerHeight * 0.36) * 195 / 135;
+    selH = Math.min(W * 0.56, 360, viewH() * 0.36) * 195 / 135;
     const head = Lb + 2 * 34;
     // 세로로 긴 창: 남는 높이를 위아래로 나눔
     const contentH = selH + 62 + 34 + ph + 36;
-    top = head + Math.max(0, (innerHeight - ring.offsetTop - head - contentH) / 2);
+    top = head + Math.max(0, (viewH() - ring.offsetTop - head - contentH) / 2);
     gap = 0; H = 0;
   } else {
     H = ring.clientHeight;
@@ -362,7 +368,7 @@ function renderTitle() {
   layout();
 }
 function sizeTitle() {
-  const vw = innerWidth, vh = innerHeight;
+  const vw = innerWidth, vh = viewH();
   const compact = isCompact();
   const base = compact ? 64 : Math.max(40, Math.min(64, vh * 0.065));
   const cv = $('#titleCanvas'), src = titleSrc;
@@ -553,7 +559,7 @@ async function copyLink() {
 }
 // 레터링 + 가운데 3D 책을 한 장으로
 function screenshot() {
-  const pr = renderer.getPixelRatio(), W0 = innerWidth, H0 = innerHeight;
+  const pr = renderer.getPixelRatio(), W0 = innerWidth, H0 = viewH();
   const vw = Math.round(slot.h * 1.05), vh = Math.round(slot.h * 1.16);
   renderer.setPixelRatio(Math.max(2, pr));
   renderer.setSize(vw, vh, false);

@@ -36,10 +36,13 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 /* 원호 무대 */
 .ring { position: relative; overflow: hidden; min-height: 0; }
 /* 3D: 화면 전체 고정 레이어 (확대해도 잘리지 않음). 조작은 책 자리(#viewport)에서 */
-#stage3d { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+#stage3d { position: fixed; left: 0; top: 0; width: 100%; height: 100vh; height: 100lvh; z-index: 2; pointer-events: none; }
 #stage3d canvas { display: block; width: 100%; height: 100%; }
 #viewport { position: absolute; z-index: 4; touch-action: none; cursor: grab; }
 #viewport:active { cursor: grabbing; }
+/* 폰: 책 위에서 위아래로 밀면 페이지 스크롤, 좌우로 끌면 책 회전, 두 손가락은 확대 (확대 중에는 모든 방향 회전) */
+.compact #viewport { touch-action: pan-y !important; }
+body.zoomed #viewport { touch-action: none !important; }
 body.zoomed #viewport { position: fixed; left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; z-index: 20; }
 
 /* 확대하면 다른 UI는 자연스럽게 흐려짐 */
@@ -136,7 +139,8 @@ html.compact, html.compact body { height: auto; }
 #selInfo .dots i { width: 6px; height: 6px; border-radius: 3px; background: #cfcfcb; transition: width .3s, background .3s; }
 #selInfo .dots i.on { width: 18px; background: var(--ink); }
 .compact .panel { width: min(480px, calc(100% - 32px)); }
-.compact .row { grid-template-columns: 92px 1fr 58px; }
+.compact .row { grid-template-columns: auto 1fr auto; }
+.compact .foils { flex-wrap: nowrap; gap: 7px; justify-content: center; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .compact .actions { gap: 6px; }
 .compact .seg button { padding: 5px 8px; }
