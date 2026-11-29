@@ -91,6 +91,94 @@
       }
      },
      "mtime": 1795947803
+    },
+    {
+     "id": "시안_C",
+     "name": "시안 C",
+     "thumb": "data/춘향전/시안_C/thumb.jpg",
+     "size_mm": [
+      135.0,
+      195.0
+     ],
+     "faces": {
+      "front": {
+       "mask": "data/춘향전/시안_C/front_mask.png",
+       "photo": null,
+       "w": 1350,
+       "h": 1950,
+       "title": {
+        "mask": "data/춘향전/시안_C/title_mask.png",
+        "rect": [
+         0.33997755331088664,
+         0.6861227661227661,
+         0.30078563411896747,
+         0.08313908313908314
+        ],
+        "ink_mm": [
+         39.39,
+         15.0
+        ],
+        "ink_top_mm": 134.4
+       }
+      },
+      "back": {
+       "mask": "data/춘향전/시안_C/back_mask.png",
+       "photo": null,
+       "w": 1350,
+       "h": 1950
+      },
+      "spine": {
+       "mask": "data/춘향전/시안_C/spine_mask.png",
+       "photo": null,
+       "w": 200,
+       "h": 1950
+      }
+     },
+     "mtime": 1795947803
+    },
+    {
+     "id": "시안_D",
+     "name": "시안 D",
+     "thumb": "data/춘향전/시안_D/thumb.jpg",
+     "size_mm": [
+      135.0,
+      195.0
+     ],
+     "faces": {
+      "front": {
+       "mask": "data/춘향전/시안_D/front_mask.png",
+       "photo": null,
+       "w": 1350,
+       "h": 1950,
+       "title": {
+        "mask": "data/춘향전/시안_D/title_mask.png",
+        "rect": [
+         0.3104666399251237,
+         0.6861760622049431,
+         0.35980746089049337,
+         0.08303249097472924
+        ],
+        "ink_mm": [
+         47.38,
+         15.0
+        ],
+        "ink_top_mm": 134.4
+       }
+      },
+      "back": {
+       "mask": "data/춘향전/시안_D/back_mask.png",
+       "photo": null,
+       "w": 1350,
+       "h": 1950
+      },
+      "spine": {
+       "mask": "data/춘향전/시안_D/spine_mask.png",
+       "photo": null,
+       "w": 200,
+       "h": 1950
+      }
+     },
+     "mtime": 1795947803
     }
    ]
   },
@@ -223,6 +311,138 @@
       },
       "spine": {
        "mask": "data/낯선_여인의_키스/시안_B-2/spine_mask.png",
+       "photo": null,
+       "w": 200,
+       "h": 1950
+      }
+     },
+     "mtime": 1795922848
+    },
+    {
+     "id": "시안_C",
+     "name": "시안 C",
+     "thumb": "data/낯선_여인의_키스/시안_C/thumb.jpg",
+     "size_mm": [
+      135.0,
+      195.0
+     ],
+     "faces": {
+      "front": {
+       "mask": "data/낯선_여인의_키스/시안_C/front_mask.png",
+       "photo": null,
+       "w": 1350,
+       "h": 1950,
+       "title": {
+        "mask": "data/낯선_여인의_키스/시안_C/title_mask.png",
+        "rect": [
+         0.13796982167352537,
+         0.6861918328584996,
+         0.7240603566529493,
+         0.06761633428300094
+        ],
+        "ink_mm": [
+         96.56,
+         12.0
+        ],
+        "ink_top_mm": 134.4
+       }
+      },
+      "back": {
+       "mask": "data/낯선_여인의_키스/시안_C/back_mask.png",
+       "photo": null,
+       "w": 1350,
+       "h": 1950
+      },
+      "spine": {
+       "mask": "data/낯선_여인의_키스/시안_C/spine_mask.png",
+       "photo": null,
+       "w": 200,
+       "h": 1950
+      }
+     },
+     "mtime": 1795922848
+    },
+    {
+     "id": "시안_D-1",
+     "name": "시안 D-1",
+     "thumb": "data/낯선_여인의_키스/시안_D-1/thumb.jpg",
+     "size_mm": [
+      135.0,
+      195.0
+     ],
+     "faces": {
+      "front": {
+       "mask": "data/낯선_여인의_키스/시안_D-1/front_mask.png",
+       "photo": null,
+       "w": 1350,
+       "h": 1950,
+       "title": {
+        "mask": "data/낯선_여인의_키스/시안_D-1/title_mask.png",
+        "rect": [
+         0.2537873357228196,
+         0.6861869313482216,
+         0.4924253285543608,
+         0.06762613730355665
+        ],
+        "ink_mm": [
+         65.29,
+         12.0
+        ],
+        "ink_top_mm": 134.4
+       }
+      },
+      "back": {
+       "mask": "data/낯선_여인의_키스/시안_D-1/back_mask.png",
+       "photo": null,
+       "w": 1350,
+       "h": 1950
+      },
+      "spine": {
+       "mask": "data/낯선_여인의_키스/시안_D-1/spine_mask.png",
+       "photo": null,
+       "w": 200,
+       "h": 1950
+      }
+     },
+     "mtime": 1795922848
+    },
+    {
+     "id": "시안_D-2",
+     "name": "시안 D-2",
+     "thumb": "data/낯선_여인의_키스/시안_D-2/thumb.jpg",
+     "size_mm": [
+      135.0,
+      195.0
+     ],
+     "faces": {
+      "front": {
+       "mask": "data/낯선_여인의_키스/시안_D-2/front_mask.png",
+       "photo": null,
+       "w": 1350,
+       "h": 1950,
+       "title": {
+        "mask": "data/낯선_여인의_키스/시안_D-2/title_mask.png",
+        "rect": [
+         0.24662512980269993,
+         0.6862113587347232,
+         0.5067497403946002,
+         0.06757728253055356
+        ],
+        "ink_mm": [
+         67.23,
+         12.0
+        ],
+        "ink_top_mm": 134.4
+       }
+      },
+      "back": {
+       "mask": "data/낯선_여인의_키스/시안_D-2/back_mask.png",
+       "photo": null,
+       "w": 1350,
+       "h": 1950
+      },
+      "spine": {
+       "mask": "data/낯선_여인의_키스/시안_D-2/spine_mask.png",
        "photo": null,
        "w": 200,
        "h": 1950

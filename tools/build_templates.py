@@ -201,7 +201,14 @@ def title_drafts(book_name):
     if not f:
         return []
     doc = pymupdf.open(f)
-    page = doc[0]
+    out = []
+    for page in doc:            # 대지(페이지)마다 시안. 한 대지에 라벨이 여러 개면 라벨 사이 띠로 나눔
+        out += _page_drafts(page)
+    doc.close()
+    return out
+
+
+def _page_drafts(page):
     spans = [s for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"] if s["text"].strip()]
     labels = sorted([s for s in spans if LABEL_RE.match(s["text"].strip()) and s["size"] <= 16], key=lambda s: s["bbox"][1])
     big = [pymupdf.Rect(s["bbox"]) for s in spans if s not in labels]
@@ -230,7 +237,6 @@ def title_drafts(book_name):
             continue
         a = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
         out.append((name, a))
-    doc.close()
     return out
 
 
