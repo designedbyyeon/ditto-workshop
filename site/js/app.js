@@ -161,6 +161,7 @@ renderer.setAnimationLoop(() => {
 });
 let zPrev = -1;
 function zoomUI(z) {
+  if (!document.body.classList.contains('ready')) z = 0;   // 로딩 중에는 확대 상태로 보지 않음
   if (Math.abs(z - zPrev) < 0.002) return;
   zPrev = z;
   document.body.style.setProperty('--z', z.toFixed(3));
