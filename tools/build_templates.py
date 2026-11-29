@@ -74,13 +74,49 @@ def save_rgb(arr3, path):
     Image.fromarray((np.clip(arr3, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB").save(path, optimize=True)
 
 
-def photo_rects(doc_path):
-    """템플릿 앞표지의 사진(배치 이미지) 자리 (pt 좌표)"""
+def page_panel(page, zoom):
+    """페이지의 사진 자리(실제로 보이는 부분, 클리핑 반영) 마스크와, 사진을 뺀 박 알파. 페이지에서 이미지는 지워짐."""
+    mat = pymupdf.Matrix(zoom, zoom)
+    rects = []
+    for info in page.get_image_info():
+        r = pymupdf.Rect(info["bbox"]) & page.rect
+        if not r.is_empty and r.width > 2 and r.height > 2:
+            rects.append(r)
+    full_alpha = None
+    if rects:
+        pix = page.get_pixmap(matrix=mat, alpha=True)
+        full_alpha = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., -1].astype(np.float32) / 255.0
+    for x in {i[0] for i in page.get_images(full=True)}:
+        try:
+            page.delete_image(x)
+        except Exception:
+            pass
+    pix = page.get_pixmap(matrix=mat, alpha=True)
+    foil = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., -1].astype(np.float32) / 255.0
+    h, w = foil.shape
+    panel = np.zeros_like(foil)
+    if full_alpha is not None:
+        box = np.zeros_like(foil)
+        for r in rects:
+            x0, y0, x1, y1 = [int(round(v * zoom)) for v in (r.x0, r.y0, r.x1, r.y1)]
+            box[max(0, y0):min(h, y1), max(0, x0):min(w, x1)] = 1.0
+        panel = np.clip(full_alpha - foil, 0, 1) * box
+        from scipy.ndimage import binary_fill_holes
+        panel = binary_fill_holes(panel > 0.5).astype(np.float32)
+    return panel, foil
+
+
+def photo_mask(doc_path):
+    """템플릿 앞표지의 사진 자리 마스크 (표지 px, 보이는 부분 그대로)"""
     doc = pymupdf.open(doc_path)
     page = doc[classify_pages(doc)["front"]]
-    rs = [pymupdf.Rect(i["bbox"]) & page.rect for i in page.get_image_info()]
+    panel, _ = page_panel(page, PX_PER_MM / MM)
     doc.close()
-    return [r for r in rs if not r.is_empty and r.width > 2 and r.height > 2]
+    return panel if panel.any() else None
+
+
+def mask_bottom_mm(m):
+    return (np.where(m.any(axis=1))[0].max() + 1) / PX_PER_MM
 
 
 def fix_credits(page, foil, zoom):
@@ -126,41 +162,14 @@ def render_face(doc_path, page_no, out_dir, face, extra_panels=None, credit_fix=
     mat = pymupdf.Matrix(zoom, zoom)
 
     # 사진 자리 (사진은 쓰지 않고 흰 사각형 판으로만 표시)
-    rects = []
-    for info in page.get_image_info():
-        r = pymupdf.Rect(info["bbox"]) & page.rect
-        if not r.is_empty and r.width > 2 and r.height > 2:
-            rects.append(r)
-    full_alpha = None
-    if rects:
-        pix = page.get_pixmap(matrix=mat, alpha=True)
-        full_alpha = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., -1].astype(np.float32) / 255.0
-
     title_rect = find_title_rect(page) if face == "front" else None
-
-    for x in {i[0] for i in page.get_images(full=True)}:
-        try:
-            page.delete_image(x)
-        except Exception:
-            pass
-    pix = page.get_pixmap(matrix=mat, alpha=True)
-    foil = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., -1].astype(np.float32) / 255.0
+    panel, foil = page_panel(page, zoom)
     h, w = foil.shape
     if credit_fix:
         foil = fix_credits(page, foil.copy(), zoom)
-
-    panel = np.zeros_like(foil)
-    if full_alpha is not None:
-        box = np.zeros_like(foil)
-        for r in rects:
-            x0, y0, x1, y1 = [int(round(v * zoom)) for v in (r.x0, r.y0, r.x1, r.y1)]
-            box[max(0, y0):min(h, y1), max(0, x0):min(w, x1)] = 1.0
-        panel = np.clip(full_alpha - foil, 0, 1) * box
-        from scipy.ndimage import binary_fill_holes
-        panel = binary_fill_holes(panel > 0.5).astype(np.float32)
-    for r in extra_panels or []:   # 다른 템플릿에서 가져온 사진 자리: 흰 사각형 판
-        x0, y0, x1, y1 = [int(round(v * zoom)) for v in (r.x0, r.y0, r.x1, r.y1)]
-        panel[max(0, y0):min(h, y1), max(0, x0):min(w, x1)] = 1.0
+    if extra_panels is not None:   # 다른 템플릿의 사진 자리를 그대로 (같은 위치·크기). 이 템플릿의 사진 자리는 대신함
+        assert extra_panels.shape == panel.shape, (extra_panels.shape, panel.shape)
+        panel = extra_panels.copy()
 
     title = None
     if title_rect is not None:
@@ -338,10 +347,10 @@ def build():
         else:
             files = sorted([f for f in bdir.iterdir() if f.suffix.lower() in (".ai", ".pdf")], key=lambda f: natural_key(f.stem)) if bdir.exists() else []
             jobs = [(f, f.stem, None) for f in files]
-        extra = photo_rects(template_for(SRC / PHOTO_FROM[bdir.name])) if bdir.name in PHOTO_FROM and template_for(SRC / PHOTO_FROM[bdir.name]) else None
+        extra = photo_mask(template_for(SRC / PHOTO_FROM[bdir.name])) if bdir.name in PHOTO_FROM and template_for(SRC / PHOTO_FROM[bdir.name]) else None
         top_mm = None
-        if extra and PHOTO_FROM[bdir.name] in gap_mm:
-            top_mm = max(r.y1 for r in extra) / MM + gap_mm[PHOTO_FROM[bdir.name]]
+        if extra is not None and PHOTO_FROM[bdir.name] in gap_mm:
+            top_mm = mask_bottom_mm(extra) + gap_mm[PHOTO_FROM[bdir.name]]
         for f, vname, ink in jobs:
             vid = slug(vname)
             out_dir = OUT / book["id"] / vid
@@ -378,10 +387,10 @@ def build():
         books.append(book)
         tpl = template_for(bdir)
         if tpl and book["variants"] and "title" in book["variants"][0]["faces"].get("front", {}):
-            ph = photo_rects(tpl)
+            ph = photo_mask(tpl)
             t = book["variants"][0]["faces"]["front"]["title"]
-            if ph and "ink_top_mm" in t:
-                gap_mm[bdir.name] = t["ink_top_mm"] - max(r.y1 for r in ph) / MM
+            if ph is not None and "ink_top_mm" in t:
+                gap_mm[bdir.name] = t["ink_top_mm"] - mask_bottom_mm(ph)
                 print(f"    사진-제목 간격 {gap_mm[bdir.name]:.1f}mm")
     # 삭제된 시안 폴더 정리
     keep = {(b["id"], v["id"]) for b in books for v in b["variants"]}
