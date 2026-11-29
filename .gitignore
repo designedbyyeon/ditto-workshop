@@ -1,0 +1,13 @@
+# 원본 작업 파일 (용량 큼 / 공개하지 않음)
+*.ai
+*.blend
+*.blend1
+ref/
+templates/
+# 작업 중 산출물
+_old_v4/
+_draft_shots/
+site/_draft/
+dist/
+__pycache__/
+.claude/settings.local.json

@@ -1,0 +1,58 @@
+{
+ "books": [
+  {
+   "id": "춘향전",
+   "name": "춘향전",
+   "variants": []
+  },
+  {
+   "id": "낯선_여인의_키스",
+   "name": "낯선 여인의 키스",
+   "variants": [
+    {
+     "id": "시안_A",
+     "name": "시안 A",
+     "thumb": "data/낯선_여인의_키스/시안_A/thumb.jpg",
+     "size_mm": [
+      135.0,
+      195.0
+     ],
+     "faces": {
+      "front": {
+       "mask": "data/낯선_여인의_키스/시안_A/front_mask.png",
+       "photo": null,
+       "w": 1350,
+       "h": 1950,
+       "title": {
+        "mask": "data/낯선_여인의_키스/시안_A/title_mask.png",
+        "rect": [
+         0.23555555555555555,
+         0.6897435897435897,
+         0.5288888888888889,
+         0.06051282051282051
+        ],
+        "ink_mm": [
+         70.2,
+         10.6
+        ]
+       }
+      },
+      "back": {
+       "mask": "data/낯선_여인의_키스/시안_A/back_mask.png",
+       "photo": null,
+       "w": 1350,
+       "h": 1950
+      },
+      "spine": {
+       "mask": "data/낯선_여인의_키스/시안_A/spine_mask.png",
+       "photo": null,
+       "w": 200,
+       "h": 1950
+      }
+     },
+     "mtime": 1795922848
+    }
+   ]
+  }
+ ]
+}

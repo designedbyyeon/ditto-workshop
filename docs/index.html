@@ -1,0 +1,1464 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>표지 시안 비교</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* 시안 비교: 상단 레터링 1도 · 원호로 펼친 시안 · 가운데 3D 책 · 원 안쪽 컨트롤 */
+:root {
+  --bg: #f4f4f2;
+  --ink: #141414;
+  --ink-2: #555553;
+  --ink-3: #8a8a86;
+  --line: #d9d9d5;
+  --font: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+input { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.app { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden;
+  padding-top: env(safe-area-inset-top, 0px); }
+
+/* 상단 */
+.top { display: flex; justify-content: center; padding: 16px 20px 0; }
+.tabs { display: flex; gap: 4px; padding: 3px; background: #e9e9e6; border-radius: 999px; }
+.tabs button { padding: 6px 14px; border-radius: 999px; font-weight: 500; color: #555; white-space: nowrap; transition: background .2s, color .2s, box-shadow .2s; }
+.tabs button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+/* 레터링 1도 */
+.letter { display: flex; justify-content: center; padding: 28px 20px 8px; }
+.letter .art { height: var(--lh, 64px); display: flex; align-items: center; justify-content: center; position: relative; min-width: 1px; }
+.letter canvas { height: 100%; width: auto; display: block; transition: height .15s; }
+.letter .empty { display: none; font-size: 15px; color: var(--ink-3); }
+.letter.none canvas { display: none; }
+.letter.none .empty { display: block; }
+
+/* 원호 무대 */
+.ring { position: relative; overflow: hidden; min-height: 0; }
+/* 3D: 화면 전체 고정 레이어 (확대해도 잘리지 않음). 조작은 책 자리(#viewport)에서 */
+#stage3d { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+#stage3d canvas { display: block; width: 100%; height: 100%; }
+#viewport { position: absolute; z-index: 4; touch-action: none; cursor: grab; }
+#viewport:active { cursor: grabbing; }
+body.zoomed #viewport { position: fixed; left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; z-index: 20; }
+
+/* 확대하면 다른 UI는 자연스럽게 흐려짐 */
+.top, .letter, #cards, .panel, .hint { opacity: calc(1 - var(--z, 0)); filter: blur(calc(var(--z, 0) * 10px)); }
+.top, .letter { position: relative; z-index: 3; }
+body.zoomed .top, body.zoomed .letter, body.zoomed #cards, body.zoomed .panel { pointer-events: none; }
+#zoomOut { position: fixed; left: 50%; bottom: max(28px, env(safe-area-inset-bottom, 0px)); transform: translate(-50%, 8px); z-index: 21; opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s; box-shadow: 0 6px 20px -8px rgba(0,0,0,.4); }
+body.zoomed #zoomOut { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+#cards { position: absolute; inset: 0; z-index: 1; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+#cards:active { cursor: grabbing; }
+.card { position: absolute; left: 0; top: 0; cursor: pointer; transform-origin: 50% 50%;
+  transition: transform .6s cubic-bezier(.2,.7,.2,1), opacity .4s, width .3s, height .3s; }
+.card canvas { display: block; width: 100%; height: 100%; }
+.card .cap { position: absolute; left: 0; right: 0; top: 100%; margin-top: 8px; text-align: center; font-size: 11px; color: var(--ink-3); white-space: nowrap; transition: color .2s; }
+.card:hover .cap { color: var(--ink); }
+.card.sel { opacity: 0; pointer-events: none; transition: transform .6s cubic-bezier(.2,.7,.2,1), opacity .2s, width .6s cubic-bezier(.2,.7,.2,1), height .6s cubic-bezier(.2,.7,.2,1); }
+.card.sel.fly { opacity: 1; z-index: 2; }
+.card.sel .cap, .card.fly .cap { opacity: 0; }
+.card { transition: transform .6s cubic-bezier(.2,.7,.2,1), opacity .4s, width .6s cubic-bezier(.2,.7,.2,1), height .6s cubic-bezier(.2,.7,.2,1); }
+.hint { position: absolute; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--ink-3); z-index: 3; pointer-events: none; }
+.hint b { color: var(--ink); font-weight: 500; }
+
+/* 원 안쪽 컨트롤 */
+.panel { position: absolute; left: 50%; transform: translateX(-50%); width: min(440px, calc(100% - 32px)); display: grid; gap: 10px; z-index: 3; }
+.row { display: grid; grid-template-columns: 74px 1fr 62px; align-items: center; gap: 10px; min-height: 26px; }
+.lab { font-size: 11px; color: #666; white-space: nowrap; }
+.val { font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.val input { width: 38px; border: 0; background: none; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; padding: 0; -moz-appearance: textfield; }
+.val input::-webkit-inner-spin-button, .val input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+.foils { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.foil { width: 20px; height: 20px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); position: relative; transition: transform .15s; }
+.foil.metal { background: linear-gradient(135deg, color-mix(in srgb, var(--c) 50%, #fff) 0%, var(--c) 35%, color-mix(in srgb, var(--c) 62%, #000) 62%, color-mix(in srgb, var(--c) 70%, #fff) 88%, var(--c) 100%); }
+.foil.blind { background: #e6e6e4; box-shadow: inset 1px 1px 2px rgba(0,0,0,.25), inset -1px -1px 2px rgba(255,255,255,.9); }
+.foil.custom { background: conic-gradient(#e2574c, #e8c547, #5bbf6a, #4aa3df, #8e62d6, #e2574c); overflow: hidden; }
+.foil.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; border: 0; padding: 0; }
+.foil:hover { transform: scale(1.1); }
+.foil.on { outline: 1.5px solid var(--ink); outline-offset: 2px; }
+
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 20px; background: transparent; --p: 50%; }
+input[type=range]::-webkit-slider-runnable-track { height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--ink) var(--p), var(--line) var(--p)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 1.5px solid var(--ink); margin-top: -6px; }
+input[type=range]::-moz-range-track { height: 2px; background: var(--line); }
+input[type=range]::-moz-range-progress { height: 2px; background: var(--ink); }
+input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 1.5px solid var(--ink); }
+input[type=range]:disabled { opacity: .3; }
+
+.actions { display: flex; justify-content: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+.seg { display: flex; padding: 2px; border-radius: 999px; box-shadow: inset 0 0 0 1px #cfcfca; }
+.seg button { font-size: 11px; font-weight: 500; padding: 5px 11px; border-radius: 999px; color: var(--ink-2); transition: background .2s, color .2s; }
+.seg button.on { background: var(--ink); color: #fff; }
+.ghost, .solid { font-size: 11px; font-weight: 500; padding: 7px 14px; border-radius: 999px; white-space: nowrap; }
+.ghost { box-shadow: inset 0 0 0 1px #cfcfca; }
+.ghost:hover { box-shadow: inset 0 0 0 1px var(--ink); }
+.solid { background: var(--ink); color: #fff; }
+
+#loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; pointer-events: none; transition: opacity .2s; }
+#loading.show { opacity: 1; }
+#loading span { display: block; width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(0,0,0,.12); border-top-color: var(--ink); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ring .note { position: absolute; left: 0; right: 0; text-align: center; color: var(--ink-3); font-size: 13px; z-index: 3; }
+
+#toast { position: fixed; top: 20px; left: 50%; transform: translate(-50%, -8px); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 12.5px; opacity: 0; pointer-events: none; transition: all .25s; z-index: 60; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* 모달 */
+#modal { position: fixed; inset: 0; z-index: 50; background: rgba(20,20,20,.4); display: grid; place-items: center; padding: 16px; }
+#modal[hidden] { display: none; }
+.modal-card { background: #fff; border-radius: 10px; width: min(720px, 100%); max-height: 100%; overflow: auto; padding: 16px 18px 18px; box-shadow: 0 24px 60px -20px rgba(0,0,0,.5); }
+.modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-size: 14px; }
+.modal-head button { width: 30px; height: 30px; border-radius: 50%; color: var(--ink-2); }
+.modal-head button:hover { background: rgba(0,0,0,.06); }
+#modalBody { display: flex; flex-direction: column; gap: 10px; }
+#modalBody p { font-size: 12px; color: var(--ink-2); }
+#modalBody .shot { width: 100%; border-radius: 4px; display: block; -webkit-touch-callout: default; }
+.linkbox { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px; background: #fff; }
+.btn { align-self: flex-start; padding: 9px 16px; border-radius: 999px; background: var(--ink); color: #fff; text-decoration: none; font-size: 12.5px; }
+
+body:not(.ready) .ring, body:not(.ready) .letter { visibility: hidden; }
+
+/* 모바일: 페이지 스크롤 */
+@media (max-width: 760px) {
+  html, body { height: auto; }
+  .app { height: auto; min-height: 100%; overflow: visible; }
+  .top { padding: 12px 12px 0; }
+  .letter { padding: 22px 16px 4px; }
+  .ring { overflow: hidden; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+</style>
+<script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+
+<div class="app">
+  <header class="top">
+    <div id="bookTabs" class="tabs"></div>
+  </header>
+
+  <section class="letter">
+    <div class="art" id="letterArt"><canvas id="titleCanvas"></canvas></div>
+  </section>
+
+  <main class="ring" id="ring">
+    <div id="viewport"><div id="loading"><span></span></div></div>
+    <div id="cards"></div>
+    <p class="hint" id="hint"><b>드래그로 돌려 보기</b> · 확대해서 질감 보기</p>
+
+    <div class="panel" id="panel">
+      <div class="row">
+        <span class="lab">박</span>
+        <div class="foils" id="foilSwatches"></div>
+        <span class="val" id="foilName"></span>
+      </div>
+      <div class="row">
+        <span class="lab">레터링 크기</span>
+        <input type="range" id="titleH" min="4" max="20" step="0.1" aria-label="제목 높이">
+        <span class="val"><input type="number" id="titleHNum" step="0.1" inputmode="decimal" aria-label="제목 높이 mm">mm</span>
+      </div>
+      <div class="row">
+        <span class="lab">박 광택</span>
+        <input type="range" id="gloss" min="0" max="100" step="1" aria-label="박 광택">
+        <span class="val" id="glossVal"></span>
+      </div>
+      <div class="row">
+        <span class="lab">형압 깊이</span>
+        <input type="range" id="deboss" min="0" max="0.6" step="0.05" aria-label="형압 깊이">
+        <span class="val" id="debossVal"></span>
+      </div>
+      <div class="actions">
+        <div class="seg" id="views">
+          <button data-view="home">기본</button>
+          <button data-view="front">정면</button>
+          <button data-view="spine">책등</button>
+          <button data-view="back">뒷면</button>
+        </div>
+        <button id="linkBtn" class="ghost">링크 복사</button>
+        <button id="shotBtn" class="solid">이미지 저장</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<button id="zoomOut" class="solid">원래 크기로</button>
+<div id="toast"></div>
+<div id="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><strong id="modalTitle"></strong><button id="modalClose" aria-label="닫기">✕</button></div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+// ---- fabric.js ----
+// 절차적 원단 텍스처 (타일링) — 캔버스(평직) / 벨벳
+
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+
+// 타일링 value noise
+function makeNoise(size, cells, seed) {
+  const r = rng(seed);
+  const g = new Float32Array(cells * cells).map(() => r());
+  const out = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const fx = (x / size) * cells, fy = (y / size) * cells;
+      const x0 = Math.floor(fx), y0 = Math.floor(fy);
+      const tx = fx - x0, ty = fy - y0;
+      const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+      const a = g[(y0 % cells) * cells + (x0 % cells)];
+      const b = g[(y0 % cells) * cells + ((x0 + 1) % cells)];
+      const c = g[((y0 + 1) % cells) * cells + (x0 % cells)];
+      const d = g[((y0 + 1) % cells) * cells + ((x0 + 1) % cells)];
+      out[y * size + x] = (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+    }
+  }
+  return out;
+}
+
+function toTextures(size, height, albedo, strength) {
+  const n = new Uint8Array(size * size * 4);
+  const a = new Uint8Array(size * size * 4);
+  const H = (x, y) => height[((y + size) % size) * size + ((x + size) % size)];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (H(x + 1, y) - H(x - 1, y)) * strength;
+      const dy = (H(x, y + 1) - H(x, y - 1)) * strength;
+      let nx = -dx, ny = -dy, nz = 1;
+      const l = Math.hypot(nx, ny, nz);
+      const i = (y * size + x) * 4;
+      n[i] = (nx / l * 0.5 + 0.5) * 255;
+      n[i + 1] = (ny / l * 0.5 + 0.5) * 255;
+      n[i + 2] = (nz / l * 0.5 + 0.5) * 255;
+      n[i + 3] = 255;
+      const v = Math.max(0, Math.min(255, (albedo[y * size + x] / 1.5) * 255));
+      a[i] = a[i + 1] = a[i + 2] = v; a[i + 3] = 255;
+    }
+  }
+  const mk = (data) => {
+    const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.colorSpace = THREE.NoColorSpace;
+    t.needsUpdate = true;
+    return t;
+  };
+  return { normal: mk(n), albedo: mk(a) };
+}
+
+// 북클로스(평직 캔버스): 64올 / 타일
+function makeCanvasFabric() {
+  const S = 512, N = 64, C = S / N;
+  const r = rng(7);
+  const thW = Array.from({ length: N }, () => 0.8 + r() * 0.35);
+  const thF = Array.from({ length: N }, () => 0.8 + r() * 0.35);
+  const brW = Array.from({ length: N }, () => 0.94 + r() * 0.12);
+  const brF = Array.from({ length: N }, () => 0.94 + r() * 0.12);
+  const fib = makeNoise(S, 128, 3), slub = makeNoise(S, 16, 11);
+  const h = new Float32Array(S * S), alb = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const i = Math.floor(x / C), j = Math.floor(y / C);
+      const fx = (x % C + 0.5) / C, fy = (y % C + 0.5) / C;
+      const cw = Math.sqrt(Math.sin(Math.PI * fx));
+      const cf = Math.sqrt(Math.sin(Math.PI * fy));
+      const warp = cw * (0.55 + 0.45 * Math.cos(Math.PI * (y / C - 0.5) + Math.PI * i)) * thW[i];
+      const weft = cf * (0.55 + 0.45 * Math.cos(Math.PI * (x / C - 0.5) + Math.PI * (j + 1))) * thF[j];
+      const k = y * S + x;
+      const top = warp > weft;
+      const hv = Math.max(warp, weft) + (fib[k] - 0.5) * 0.18 + (slub[k] - 0.5) * 0.12;
+      h[k] = hv;
+      const ao = 0.72 + 0.28 * Math.min(1, Math.max(0, hv));
+      alb[k] = ao * (top ? brW[i] : brF[j]) * (0.96 + fib[k] * 0.08) * 1.08;
+    }
+  }
+  const t = toTextures(S, h, alb, 2.2);
+  t.tile = 52;          // 1 타일 = 52 unit (= 26mm, 올 간격 약 0.4mm)
+  t.strength = 0.9;
+  return t;
+}
+
+// 벨벳: 아주 고운 파일 + 은은한 결/눌림
+function makeVelvetFabric() {
+  const S = 512;
+  const fine = makeNoise(S, 256, 21), mid = makeNoise(S, 64, 5), low = makeNoise(S, 8, 9), streak = new Float32Array(S * S);
+  const sN = makeNoise(S, 32, 77);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    // 세로 방향으로 늘어난 결(브러시 방향)
+    const yy = Math.floor(y / 6) * 6;
+    streak[y * S + x] = sN[yy * S + x];
+  }
+  const h = new Float32Array(S * S), alb = new Float32Array(S * S);
+  for (let k = 0; k < S * S; k++) {
+    h[k] = fine[k] * 0.35 + mid[k] * 0.25 + streak[k] * 0.15;
+    alb[k] = (0.93 + low[k] * 0.1 + mid[k] * 0.05 + (fine[k] - 0.5) * 0.04) * 1.0;
+  }
+  const t = toTextures(S, h, alb, 1.2);
+  t.tile = 70;
+  t.strength = 0.35;
+  return t;
+}
+
+// 내지 단면 줄무늬
+function makePageLines() {
+  const N = 1024, d = new Uint8Array(N * 4), r = rng(42);
+  for (let i = 0; i < N; i++) {
+    const v = (0.82 + r() * 0.18) * 255;
+    d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, 1, N, THREE.RGBAFormat);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter;
+  t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
+  return t;
+}
+
+// ---- book.js ----
+// 책 모델 + 표지/내지/가름끈/머리띠 재질
+
+const HALF = new THREE.Vector3(135, 195, 20); // 모델 단위 (0.5mm)
+
+function blankTex(rgb = [0, 0, 0]) {
+  const t = new THREE.DataTexture(new Uint8Array([...rgb, 255]), 1, 1, THREE.RGBAFormat);
+  t.needsUpdate = true;
+  return t;
+}
+
+class Book {
+  constructor(renderer) {
+    this.renderer = renderer;
+    this.group = new THREE.Group();
+    this.maxAniso = renderer.capabilities.getMaxAnisotropy();
+    this.fabrics = { canvas: makeCanvasFabric(), velvet: makeVelvetFabric() };
+    for (const f of Object.values(this.fabrics)) {
+      f.normal.anisotropy = f.albedo.anisotropy = Math.min(8, this.maxAniso);
+    }
+    const blank = blankTex(), white = blankTex([255, 255, 255]);
+    this.blank = blank; this.white = white;
+    this.U = {
+      uMaskF: { value: blank }, uMaskS: { value: blank }, uMaskB: { value: blank },
+      uPhotoF: { value: white }, uPhotoS: { value: white }, uPhotoB: { value: white },
+      uHasPhoto: { value: new THREE.Vector3(1, 1, 1) },
+      uTitle: { value: blank }, uTitleRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uTitleScale: { value: 1 }, uHasTitle: { value: 0 },
+      uFabN: { value: this.fabrics.velvet.normal }, uFabA: { value: this.fabrics.velvet.albedo },
+      uFabTile: { value: 60 }, uFabStrength: { value: 0.5 },
+      uFoilColor: { value: new THREE.Color('#dcb064') },
+      uFoilMetal: { value: 1 }, uFoilRough: { value: 0.22 }, uFoilOn: { value: 1 },
+      uDeboss: { value: 3 }, uVelvet: { value: 1 },
+      uHalf: { value: HALF },
+    };
+    this.coverMat = this.makeCoverMaterial();
+    this.pageMat = this.makePageMaterial();
+    this.texCache = new Map();
+    this.loader = new THREE.TextureLoader();
+  }
+
+  async load(url) {
+    let gltf;
+    if (url.endsWith('.json')) {
+      // 호스팅용: GLB를 base64로 담은 JSON (추가 네트워크 요청 없이 파싱)
+      const { glb } = await (await fetch(url)).json();
+      const bin = Uint8Array.from(atob(glb), (c) => c.charCodeAt(0));
+      gltf = await new GLTFLoader().parseAsync(bin.buffer, '');
+    } else {
+      gltf = await new GLTFLoader().loadAsync(url);
+    }
+    const meshes = [];
+    gltf.scene.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    let pagesBox = new THREE.Box3();
+    for (const m of meshes) {
+      const name = (m.material && m.material.name) || '';
+      m.geometry.computeBoundingBox();
+      if (name === 'Pages') { m.material = this.pageMat; pagesBox.union(m.geometry.boundingBox); }
+      else m.material = this.coverMat;
+      m.castShadow = true; m.receiveShadow = true;
+    }
+    // 책 한 권 = 모델 + 머리띠. 같은 재질을 공유하는 복제본으로 여러 권 배치
+    this.model = new THREE.Group();
+    this.model.add(gltf.scene);
+    this.pagesBox = pagesBox;
+    this.addHeadbands(pagesBox, this.model);
+  }
+
+  instance() {
+    const g = this.model.clone(true);
+    this.group.add(g);
+    return g;
+  }
+
+  // ---------- 표지 셰이더 ----------
+  makeCoverMaterial() {
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: '#5e1630', roughness: 0.95, metalness: 0, sheen: 1, sheenRoughness: 0.4,
+      sheenColor: new THREE.Color('#c0607a'), envMapIntensity: 1,
+    });
+    const U = this.U;
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vPos;\nvarying vec3 vONormal;\nvarying vec3 vNX;\nvarying vec3 vNY;\nvarying vec3 vNZ;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPos = position;\nvONormal = normal;\nvNX = normalMatrix * vec3(1.0, 0.0, 0.0);\nvNY = normalMatrix * vec3(0.0, 1.0, 0.0);\nvNZ = normalMatrix * vec3(0.0, 0.0, 1.0);');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+varying vec3 vPos;
+varying vec3 vONormal;
+varying vec3 vNX;
+varying vec3 vNY;
+varying vec3 vNZ;
+uniform sampler2D uMaskF, uMaskS, uMaskB, uPhotoF, uPhotoS, uPhotoB, uFabN, uFabA;
+uniform vec3 uHasPhoto, uFoilColor, uHalf;
+uniform sampler2D uTitle;
+uniform vec4 uTitleRect;
+uniform float uTitleScale, uHasTitle;
+uniform float uFabTile, uFabStrength, uFoilMetal, uFoilRough, uFoilOn, uDeboss, uVelvet;
+vec3 sampleMask(sampler2D s, vec2 uv, out vec2 g) {
+  vec2 ts = 1.0 / vec2(textureSize(s, 0));
+  vec3 c = texture2D(s, uv).rgb;
+  float hx1 = texture2D(s, uv + vec2(ts.x, 0.0)).g, hx0 = texture2D(s, uv - vec2(ts.x, 0.0)).g;
+  float hy1 = texture2D(s, uv + vec2(0.0, ts.y)).g, hy0 = texture2D(s, uv - vec2(0.0, ts.y)).g;
+  g = vec2(hx1 - hx0, hy1 - hy0) * 0.5;
+  return c;
+}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  vec3 on = normalize(vONormal);
+  vec3 an = abs(on);
+  vec3 pT, pB;
+  if (an.z >= an.x && an.z >= an.y) { pT = vec3(sign(on.z), 0.0, 0.0); pB = vec3(0.0, 1.0, 0.0); }
+  else if (an.x >= an.y) { pT = vec3(0.0, 0.0, -sign(on.x)); pB = vec3(0.0, 1.0, 0.0); }
+  else { pT = vec3(1.0, 0.0, 0.0); pB = vec3(0.0, 0.0, -sign(on.y)); }
+  vec2 puv = vec2(dot(vPos, pT), dot(vPos, pB));
+  vec3 cT = normalize(pT - on * dot(on, pT));
+  vec3 cB = normalize(cross(on, cT));
+  vec2 fuv = puv / uFabTile;
+  vec3 fabN = texture2D(uFabN, fuv).xyz * 2.0 - 1.0;
+  float fabA = texture2D(uFabA, fuv).r * 1.5;
+
+  // 앞표지 / 책등 / 뒤표지 영역
+  vec2 uvF = vec2((vPos.x + uHalf.x) / (2.0 * uHalf.x), (vPos.y + uHalf.y) / (2.0 * uHalf.y));
+  vec2 uvB = vec2((uHalf.x - vPos.x) / (2.0 * uHalf.x), uvF.y);
+  vec2 uvS = vec2((vPos.z + uHalf.z) / (2.0 * uHalf.z), uvF.y);
+  float wF = step(0.35, on.z) * step(uHalf.z * 0.7, vPos.z);
+  float wB = step(0.35, -on.z) * step(uHalf.z * 0.7, -vPos.z);
+  float wS = step(0.5, -on.x) * step(vPos.x, -uHalf.x + 8.0) * (1.0 - wF) * (1.0 - wB);
+  vec2 gF, gS, gB;
+  vec3 mF = sampleMask(uMaskF, clamp(uvF, 0.0, 1.0), gF);
+  // 제목 레터링 (크기 조절 레이어)
+  vec2 tuv = (uvF - uTitleRect.xy) / uTitleRect.zw;
+  float tin = uHasTitle * step(0.0, tuv.x) * step(tuv.x, 1.0) * step(0.0, tuv.y) * step(tuv.y, 1.0);
+  vec2 gT;
+  vec3 mT = sampleMask(uTitle, clamp(tuv, 0.0, 1.0), gT) * tin;
+  mF.rg = max(mF.rg, mT.rg);
+  gF += gT * tin / uTitleScale;
+  vec3 mS = sampleMask(uMaskS, clamp(uvS, 0.0, 1.0), gS);
+  vec3 mB = sampleMask(uMaskB, clamp(uvB, 0.0, 1.0), gB);
+  vec3 pF = texture2D(uPhotoF, uvF).rgb, pS = texture2D(uPhotoS, uvS).rgb, pBk = texture2D(uPhotoB, uvB).rgb;
+  vec3 msk = mF * wF + mS * wS + mB * wB;
+  vec2 grad = gF * wF + gS * wS + gB * wB;
+  vec3 photo = pF * wF + pS * wS + pBk * wB;
+  float hasP = uHasPhoto.x * wF + uHasPhoto.y * wS + uHasPhoto.z * wB;
+
+  float fK = msk.r * uFoilOn;
+  float hgt = msk.g;
+  float photoK = msk.b * hasP;
+
+  float fabK = uFabStrength * (1.0 - photoK) * mix(1.0, 0.3, fK);
+  vec3 tn = normalize(vec3(fabN.xy * fabK + uDeboss * grad, 1.0));
+  vec3 objN = normalize(cT * tn.x + cB * tn.y + on * tn.z);
+
+  vec3 base = diffuseColor.rgb * mix(1.0, fabA, 1.0 - photoK);
+  base *= 1.0 - hgt * mix(0.10, 0.32, uVelvet) * (1.0 - fK) * (1.0 - photoK);
+  vec3 col = mix(base, uFoilColor, fK);
+  col = mix(col, photo * 0.92, photoK);
+  diffuseColor.rgb = col;`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, hgt * uVelvet * (1.0 - fK));
+  roughnessFactor = mix(roughnessFactor, uFoilRough, fK);
+  roughnessFactor = mix(roughnessFactor, 0.48, photoK);`)
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+  metalnessFactor = mix(metalnessFactor, uFoilMetal, fK) * (1.0 - photoK);`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  normal = normalize(mat3(normalize(vNX), normalize(vNY), normalize(vNZ)) * objN);`)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+  #ifdef USE_SHEEN
+  material.sheenColor *= (1.0 - fK) * (1.0 - photoK) * (1.0 - 0.65 * hgt * uVelvet);
+  #endif`);
+    };
+    mat.customProgramCacheKey = () => 'cover-v3';
+    return mat;
+  }
+
+  makePageMaterial() {
+    const mat = new THREE.MeshStandardMaterial({ color: '#efe8d8', roughness: 0.92 });
+    const lines = makePageLines();
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uLines = { value: lines };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vPos;\nvarying vec3 vONormal;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPos = position;\nvONormal = normal;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vPos;\nvarying vec3 vONormal;\nuniform sampler2D uLines;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  vec3 on = normalize(vONormal);
+  float side = clamp(step(0.5, abs(on.y)) + step(0.5, on.x), 0.0, 1.0);
+  float t = texture2D(uLines, vec2(0.5, (vPos.z + 16.0) / 32.0)).r;
+  diffuseColor.rgb *= mix(1.0, 0.9 + 0.1 * t, side);
+  diffuseColor.rgb *= mix(0.78, 1.0, smoothstep(15.6, 12.5, abs(vPos.z)));`);
+    };
+    mat.customProgramCacheKey = () => 'pages-v1';
+    return mat;
+  }
+
+  addHeadbands(pb, target) {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 8;
+    const g = c.getContext('2d');
+    for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#f1ead8' : '#8a2a2a'; g.fillRect(i * 4, 0, 4, 8); }
+    this.headTex = new THREE.CanvasTexture(c);
+    this.headTex.colorSpace = THREE.SRGBColorSpace;
+    this.headTex.wrapS = THREE.RepeatWrapping; this.headTex.repeat.set(4, 1);
+    const len = (pb.max.z - pb.min.z) - 1;
+    const geo = new THREE.CylinderGeometry(1.5, 1.5, len, 16, 1);
+    geo.rotateX(Math.PI / 2);
+    this.headMat = new THREE.MeshStandardMaterial({ map: this.headTex, roughness: 0.55 });
+    for (const y of [pb.max.y + 0.4, pb.min.y - 0.4]) {
+      const m = new THREE.Mesh(geo, this.headMat);
+      m.position.set(pb.min.x + 1.6, y, (pb.max.z + pb.min.z) / 2);
+      m.castShadow = true;
+      target.add(m);
+    }
+  }
+
+  // ---------- 시안 텍스처 ----------
+  tex(url, srgb) {
+    if (!url) return Promise.resolve(null);
+    if (this.texCache.has(url)) return this.texCache.get(url);
+    const p = this.loader.loadAsync(encodeURI(url)).then((t) => {
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.anisotropy = Math.min(8, this.maxAniso);
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.generateMipmaps = true;
+      return t;
+    });
+    this.texCache.set(url, p);
+    return p;
+  }
+
+  async setVariant(v) {
+    const U = this.U;
+    const faces = (v && v.faces) || {};
+    const keys = [['front', 'F', 'x'], ['spine', 'S', 'y'], ['back', 'B', 'z']];
+    const loaded = await Promise.all(keys.map(async ([k]) => {
+      const f = faces[k];
+      if (!f) return [null, null];
+      const q = '?' + (v.mtime || '');
+      return Promise.all([this.tex(f.mask && f.mask + q, false), null]);
+    }));
+    keys.forEach(([, s, c], i) => {
+      const [m, p] = loaded[i];
+      U['uMask' + s].value = m || this.blank;
+      U['uPhoto' + s].value = this.white; // 사진 대신 흰 사각형
+    });
+    const t = faces.front && faces.front.title;
+    this.title = t || null;
+    U.uHasTitle.value = t ? 1 : 0;
+    U.uTitle.value = t ? await this.tex(t.mask + '?' + (v.mtime || ''), false) : this.blank;
+    this.setTitleScale(this.titleScale || 1);
+  }
+
+  // ---------- 재질/색 ----------
+  setCover(materialType, hex) {
+    const m = this.coverMat, U = this.U;
+    const c = new THREE.Color(hex);
+    const f = this.fabrics[materialType];
+    U.uFabN.value = f.normal; U.uFabA.value = f.albedo;
+    U.uFabTile.value = f.tile; U.uFabStrength.value = f.strength;
+    if (materialType === 'velvet') {
+      U.uVelvet.value = 1;
+      m.color.copy(c).multiplyScalar(0.62);
+      m.roughness = 0.96;
+      m.sheen = 1; m.sheenRoughness = 0.38;
+      const hsl = {}; c.getHSL(hsl);
+      m.sheenColor.setHSL(hsl.h, Math.min(1, hsl.s * 0.85), Math.min(0.88, hsl.l * 1.4 + 0.24));
+    } else {
+      U.uVelvet.value = 0;
+      m.color.copy(c);
+      m.roughness = 0.82;
+      m.sheen = 0.35; m.sheenRoughness = 0.6;
+      m.sheenColor.copy(c).lerp(new THREE.Color(1, 1, 1), 0.5).multiplyScalar(0.35);
+    }
+    // 머리띠 색도 표지에 맞춤
+    if (this.headTex) {
+      const g = this.headTex.image.getContext('2d');
+      for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#f1ead8' : hex; g.fillRect(i * 4, 0, 4, 8); }
+      this.headTex.needsUpdate = true;
+    }
+  }
+
+  setFoil({ color, metal, rough, on }) {
+    const U = this.U;
+    U.uFoilColor.value.set(color);
+    U.uFoilMetal.value = metal;
+    U.uFoilRough.value = rough;
+    U.uFoilOn.value = on ? 1 : 0;
+  }
+
+  // 제목 크기: s = 원래 높이 대비 배율. 원래 영역의 중심을 기준으로 확대/축소
+  setTitleScale(s) {
+    this.titleScale = s;
+    const t = this.title, U = this.U;
+    U.uTitleScale.value = s;
+    if (!t) return;
+    const [x, yTop, w, h] = t.rect;
+    const cx = x + w / 2, cy = 1 - yTop - h / 2;
+    U.uTitleRect.value.set(cx - (w * s) / 2, cy - (h * s) / 2, w * s, h * s);
+  }
+
+  setDeboss(mm) { this.U.uDeboss.value = mm * 10; } // 10px/mm 마스크 기준
+
+
+}
+
+// ---- lettering.js ----
+// 2D 뷰: 책표지 펼침면(뒤표지 | 책등 | 앞표지) + 제목 레터링 단독 보기
+const FACE_W = 135, SPINE_W = 20, H = 195; // mm
+const PPM = 5;                              // 펼침면 px/mm
+const PANEL = [247, 247, 245];              // 사진 자리 흰 사각형
+
+function loadImage(url) {
+  return new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => res(im);
+    im.onerror = rej;
+    im.src = encodeURI(url);
+  });
+}
+function hexRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function mk(w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  return [c, c.getContext('2d', { willReadFrequently: true })];
+}
+
+// 마스크(R=박, G=형압 높이, B=흰 판) 픽셀을 표지색/박색으로 칠하기
+function paint(d, mask, W, Hh, grain, { cover, foil, foilOn, metal, flat = false }) {
+  const c = hexRgb(cover), f = hexRgb(foil);
+  const lum = (c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114) / 255;
+  const edge = lum < 0.25 ? 90 : 120;
+  for (let y = 0; y < Hh; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x, j = i * 4;
+      const fk = foilOn ? mask[j] / 255 : 0, pk = mask[j + 2] / 255;
+      const a = (x > 0 && y > 0) ? mask[j - W * 4 - 4 + 1] : 0;
+      const b = (x < W - 1 && y < Hh - 1) ? mask[j + W * 4 + 4 + 1] : 0;
+      const gr = 1 + (grain ? grain[i] : 0);
+      let r = c[0] * gr, g = c[1] * gr, bl = c[2] * gr;
+      if (fk > 0) {
+        const shade = metal ? 0.82 + 0.36 * Math.max(0, Math.sin((x * 0.6 - y) / W * 9 + 1.2)) : 1;
+        r += (f[0] * shade - r) * fk; g += (f[1] * shade - g) * fk; bl += (f[2] * shade - bl) * fk;
+      }
+      if (pk > 0) { r += (PANEL[0] - r) * pk; g += (PANEL[1] - g) * pk; bl += (PANEL[2] - bl) * pk; }
+      const sh = flat ? 0 : ((b - a) / 255) * edge;   // flat: 형압 음영 없음
+      d[j] = r - sh; d[j + 1] = g - sh; d[j + 2] = bl - sh; d[j + 3] = 255;
+    }
+  }
+  return lum;
+}
+
+class Lettering {
+  constructor(spreadCanvas, titleCanvas) {
+    this.canvas = spreadCanvas;
+    this.titleCanvas = titleCanvas;
+    this.W = Math.round((FACE_W * 2 + SPINE_W) * PPM);
+    this.H = Math.round(H * PPM);
+    spreadCanvas.width = this.W; spreadCanvas.height = this.H;
+    this.ctx = spreadCanvas.getContext('2d', { willReadFrequently: true });
+    this.token = 0;
+    this.grain = new Float32Array(this.W * this.H);
+    for (let y = 0; y < this.H; y++) for (let x = 0; x < this.W; x++) {
+      this.grain[y * this.W + x] = (((x % 2) ^ (y % 2)) ? 0.012 : -0.012) + (Math.random() - 0.5) * 0.03;
+    }
+  }
+
+  async setVariant(v, q = '') {
+    const my = ++this.token;
+    const faces = (v && v.faces) || {};
+    const layout = { back: [0, FACE_W], spine: [FACE_W, SPINE_W], front: [FACE_W + SPINE_W, FACE_W] };
+    const [off, oc] = mk(this.W, this.H);
+    oc.fillStyle = '#000'; oc.fillRect(0, 0, this.W, this.H);
+    await Promise.all(Object.entries(layout).map(async ([k, [x, w]]) => {
+      const f = faces[k];
+      if (!f) return;
+      const im = await loadImage(f.mask + q);
+      oc.drawImage(im, Math.round(x * PPM), 0, Math.round(w * PPM), this.H);
+    }));
+    const t = faces.front && faces.front.title;
+    const tImg = t ? await loadImage(t.mask + q) : null;
+    if (my !== this.token) return;
+    this.base = oc.getImageData(0, 0, this.W, this.H).data;
+    this.title = t ? { ...t, img: tImg } : null;
+    this.empty = !Object.keys(faces).length;
+    this.folds = [FACE_W * PPM, (FACE_W + SPINE_W) * PPM];
+  }
+
+  // 제목 레이어를 배율 s로 펼침면 마스크에 합성
+  composeMask(s) {
+    const mask = new Uint8ClampedArray(this.base);
+    const t = this.title;
+    if (!t) return mask;
+    const [x, y, w, h] = t.rect;
+    const fx = (FACE_W + SPINE_W) * PPM, fw = FACE_W * PPM, fh = this.H;
+    const cx = fx + (x + w / 2) * fw, cy = (y + h / 2) * fh;
+    const dw = w * fw * s, dh = h * fh * s;
+    const x0 = Math.floor(cx - dw / 2), y0 = Math.floor(cy - dh / 2);
+    const bw = Math.ceil(dw) + 2, bh = Math.ceil(dh) + 2;
+    const [, tc] = mk(bw, bh);
+    tc.fillStyle = '#000'; tc.fillRect(0, 0, bw, bh);
+    tc.imageSmoothingQuality = 'high';
+    tc.drawImage(t.img, cx - dw / 2 - x0, cy - dh / 2 - y0, dw, dh);
+    const td = tc.getImageData(0, 0, bw, bh).data;
+    for (let yy = 0; yy < bh; yy++) {
+      const Y = y0 + yy; if (Y < 0 || Y >= this.H) continue;
+      for (let xx = 0; xx < bw; xx++) {
+        const X = x0 + xx; if (X < fx || X >= this.W) continue;
+        const j = (Y * this.W + X) * 4, k = (yy * bw + xx) * 4;
+        mask[j] = Math.max(mask[j], td[k]); mask[j + 1] = Math.max(mask[j + 1], td[k + 1]);
+      }
+    }
+    return mask;
+  }
+
+  render(opts) {
+    if (!this.base) return;
+    const { W, H: Hh, ctx } = this;
+    const out = ctx.createImageData(W, Hh);
+    const lum = paint(out.data, this.composeMask(opts.titleScale || 1), W, Hh, this.grain, opts);
+    ctx.putImageData(out, 0, 0);
+    ctx.save();
+    for (const fx of this.folds) {
+      const grd = ctx.createLinearGradient(fx - 6, 0, fx + 6, 0);
+      grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(0.5, lum < 0.3 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.16)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grd; ctx.fillRect(fx - 6, 0, 12, Hh);
+    }
+    if (this.empty) {
+      ctx.fillStyle = lum < 0.4 ? 'rgba(255,255,255,0.55)' : 'rgba(0,0,0,0.45)';
+      ctx.font = `600 ${Math.round(Hh * 0.035)}px "Noto Sans KR", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText('시안 준비 중', W * 0.75, Hh * 0.5);
+    }
+    ctx.restore();
+    this.renderTitle(opts);
+  }
+
+  // 제목만: 1도(블랙) 원고를 흰 바탕 175 x 70 mm 판에 실제 크기 비율로 배치
+  renderTitle(opts) {
+    const cv = this.titleCanvas;
+    const ppm = 10, bandW = 175 * ppm, bandH = 70 * ppm;
+    cv.width = bandW; cv.height = bandH;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, bandW, bandH);
+    const t = this.title;
+    if (!t) {
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.font = '600 34px "Noto Sans KR", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('시안 준비 중', bandW / 2, bandH / 2);
+      return;
+    }
+    const s = opts.titleScale || 1;
+    const iw = t.img.width * s, ih = t.img.height * s; // 마스크 10px/mm = 판 ppm
+    const [, mc] = mk(bandW, bandH);
+    mc.fillStyle = '#000'; mc.fillRect(0, 0, bandW, bandH);
+    mc.imageSmoothingQuality = 'high';
+    mc.drawImage(t.img, (bandW - iw) / 2, (bandH - ih) / 2, iw, ih);
+    const m = mc.getImageData(0, 0, bandW, bandH).data;
+    const out = ctx.createImageData(bandW, bandH);
+    const d = out.data;
+    for (let j = 0; j < d.length; j += 4) {
+      const v = 255 - m[j];          // R = 글자
+      d[j] = d[j + 1] = d[j + 2] = v; d[j + 3] = 255;
+    }
+    ctx.putImageData(out, 0, 0);
+  }
+}
+
+// ---------- 시안 비교 화면용 ----------
+// 앞표지 마스크 + 제목 이미지 불러오기 (시안별 1회)
+async function loadFront(v) {
+  const f = v && v.faces && v.faces.front;
+  if (!f) return null;
+  const q = '?' + (v.mtime || '');
+  const [mask, title] = await Promise.all([loadImage(f.mask + q), f.title ? loadImage(f.title.mask + q) : null]);
+  return { mask, title, rect: f.title ? f.title.rect : null };
+}
+
+// 평면 표지 카드: 표지색 + 박색 (그림자 없음)
+function paintCard(face, W, opts) {
+  const Hh = Math.round(W * H / FACE_W);
+  const [cv, g] = mk(W, Hh);
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, Hh);
+  g.drawImage(face.mask, 0, 0, W, Hh);
+  if (face.title) {
+    const [x, y, w, h] = face.rect;
+    g.globalCompositeOperation = 'lighten';
+    g.drawImage(face.title, x * W, y * Hh, w * W, h * Hh);
+    g.globalCompositeOperation = 'source-over';
+  }
+  const d = g.getImageData(0, 0, W, Hh);
+  const mask = new Uint8ClampedArray(d.data);
+  paint(d.data, mask, W, Hh, null, { ...opts, flat: true });   // 미리보기 카드는 평면 (형압 음영 없음)
+  g.putImageData(d, 0, 0);
+  return cv;
+}
+
+// 제목 1도(블랙): 투명 바탕에 검은 글자
+function paintTitle(face) {
+  const im = face.title;
+  const [cv, g] = mk(im.width, im.height);
+  g.drawImage(im, 0, 0);
+  const d = g.getImageData(0, 0, im.width, im.height), p = d.data;
+  for (let j = 0; j < p.length; j += 4) { const a = p[j]; p[j] = p[j + 1] = p[j + 2] = 17; p[j + 3] = a; }
+  g.putImageData(d, 0, 0);
+  return cv;
+}
+
+// ---- app.js ----
+
+// ---------------- 프리셋 ----------------
+const FOILS = [
+  { id: 'gold', name: '금박', color: '#e9c472', metal: 1 },
+  { id: 'palegold', name: '연금박', color: '#e8d39a', metal: 1 },
+  { id: 'silver', name: '은박', color: '#d5d8dd', metal: 1 },
+  { id: 'copper', name: '동박', color: '#c47b55', metal: 1 },
+  { id: 'rosegold', name: '로즈골드', color: '#e0a593', metal: 1 },
+  { id: 'black', name: '먹박', color: '#121212', metal: 0 },
+  { id: 'white', name: '백박', color: '#f3efe6', metal: 0 },
+  { id: 'red', name: '적박', color: '#b3242a', metal: 0.55 },
+  { id: 'blind', name: '형압만', color: null, metal: 0 },
+];
+// 표지색은 책마다 고정 (캔버스 천)
+const BOOK_COVER = { '춘향전': '#9cc93f', '낯선 여인의 키스': '#161616' };
+const BOOK_ROT = 0.72;           // 가운데 책 기본 각도 (책등이 왼쪽에 보이도록)
+const BOOK_H = 390;              // 모델 높이 (0.5mm 단위)
+
+// ---------------- 상태 ----------------
+const state = {
+  book: null, variant: null, cover: '#161616',
+  foil: 'gold', foilCustom: '#e9c472',
+  gloss: 70, deboss: 0.3, titleH: null,
+};
+let manifest = { books: [] };
+const fronts = new Map();        // 시안 id -> 앞표지 이미지
+const DEMO = +(new URLSearchParams(location.search).get('demo') ?? 7); // 테스트: 같은 시안을 반복 배치할 개수 (0 = 끔)
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+function el(tag, attrs = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'style') e.style.cssText = v;
+    else e.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) e.append(c);
+  return e;
+}
+
+// ---------------- 3D (가운데 책 한 권) ----------------
+const viewport = $('#viewport');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+const stage3d = el('div', { id: 'stage3d' });
+document.body.append(stage3d);
+stage3d.append(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
+scene.environmentIntensity = 0.9;
+
+const camera = new THREE.PerspectiveCamera(32, 1, 10, 9000);
+const controls = new OrbitControls(camera, viewport);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.enablePan = false;
+controls.zoomToCursor = false;
+
+const key = new THREE.DirectionalLight('#ffffff', 2.3); key.position.set(-500, 900, 800); scene.add(key);
+const rim = new THREE.DirectionalLight('#f2f5ff', 0.9); rim.position.set(700, 400, -500); scene.add(rim);
+const back = new THREE.DirectionalLight('#ffffff', 1.1); back.position.set(-350, 650, -700); scene.add(back);
+scene.add(new THREE.HemisphereLight('#ffffff', '#c9c9c6', 0.45));
+
+const book = new Book(renderer);
+scene.add(book.group);
+
+let baseDist = 1800;             // 책 높이가 slot.h 픽셀로 보이는 거리
+let slot = { x: 0, y: 0, h: 300 }; // 가운데 책 자리 (ring 기준 중심, 책 높이 px)
+let inst = null, spin = null;
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  baseDist = (BOOK_H * h / slot.h) / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  controls.minDistance = baseDist * 0.22;
+  controls.maxDistance = baseDist * 1.5;
+  if (!tween && !moved) goView(curView, true);
+}
+
+const ELEV = THREE.MathUtils.degToRad(11);
+function viewPos(name) {
+  const f = BOOK_ROT;
+  const dirs = {
+    home: new THREE.Vector3(0, 0, 1),
+    front: new THREE.Vector3(Math.sin(f), 0, Math.cos(f)),
+    spine: new THREE.Vector3(-Math.cos(f), 0, Math.sin(f)),
+    back: new THREE.Vector3(-Math.sin(f), 0, -Math.cos(f)),
+  };
+  const d = dirs[name].clone().multiplyScalar(Math.cos(ELEV));
+  d.y = Math.sin(ELEV);
+  return d.multiplyScalar(name === 'spine' ? baseDist * 0.9 : baseDist);
+}
+let tween = null, curView = 'home', moved = false;
+function goView(name, instant = false) {
+  curView = name; moved = false;
+  const toP = viewPos(name), toT = new THREE.Vector3();
+  $$('#views button').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
+  if (instant) { camera.position.copy(toP); controls.target.copy(toT); controls.update(); return; }
+  const fromT = controls.target.clone();
+  const sFrom = new THREE.Spherical().setFromVector3(camera.position.clone().sub(fromT));
+  const sTo = new THREE.Spherical().setFromVector3(toP);
+  let dTheta = sTo.theta - sFrom.theta;
+  dTheta = ((dTheta + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+  tween = { t: 0, fromT, toT, sFrom, sTo, dTheta };
+}
+function stepTween(dt) {
+  if (!tween) return;
+  tween.t = Math.min(1, tween.t + dt / 0.9);
+  const e = 1 - Math.pow(1 - tween.t, 3);
+  controls.target.lerpVectors(tween.fromT, tween.toT, e);
+  const s = new THREE.Spherical(
+    THREE.MathUtils.lerp(tween.sFrom.radius, tween.sTo.radius, e),
+    THREE.MathUtils.lerp(tween.sFrom.phi, tween.sTo.phi, e),
+    tween.sFrom.theta + tween.dTheta * e,
+  );
+  camera.position.setFromSpherical(s).add(controls.target);
+  if (tween.t >= 1) tween = null;
+}
+controls.addEventListener('start', () => {
+  tween = null; moved = true;
+  $$('#views button').forEach((b) => b.classList.remove('on'));
+});
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  stepTween(dt);
+  controls.update(dt);
+  // 확대할수록 책을 화면 가운데로 옮기고, 다른 UI는 흐리게
+  const W = innerWidth, H = innerHeight;
+  const r = ring.getBoundingClientRect();
+  let cx = r.left + slot.x, cy = r.top + slot.y;
+  const dist = camera.position.distanceTo(controls.target);
+  const z = THREE.MathUtils.clamp((baseDist * 0.94 - dist) / (baseDist * 0.34), 0, 1);
+  zoomUI(z);
+  const e = z * z * (3 - 2 * z);
+  cx += (W / 2 - cx) * e; cy += (H / 2 - cy) * e;
+  camera.setViewOffset(W, H, W / 2 - cx, H / 2 - cy, W, H);
+  // 시안 전환: 책이 옆에서 돌아 들어옴
+  if (spin && inst) {
+    // 정면(평면 카드와 같은 모습)에서 기본 각도로 돌아서며 입체가 됨
+    spin.t = Math.min(1, spin.t + dt / 0.8);
+    const k = 1 - Math.pow(1 - spin.t, 3);
+    inst.rotation.y = BOOK_ROT * k;
+    if (spin.t >= 1) spin = null;
+  }
+  renderer.render(scene, camera);
+});
+let zPrev = -1;
+function zoomUI(z) {
+  if (Math.abs(z - zPrev) < 0.002) return;
+  zPrev = z;
+  document.body.style.setProperty('--z', z.toFixed(3));
+  document.body.classList.toggle('zoomed', z > 0.06);
+}
+
+// ---------------- 배치 (원호) ----------------
+const ring = $('#ring'), panel = $('#panel'), cardsBox = $('#cards'), hint = $('#hint');
+let geo = null;
+
+function currentBook() { return manifest.books.find((b) => b.id === state.book); }
+function currentVariant() { const b = currentBook(); return b && b.variants.find((v) => v.id === state.variant); }
+
+function layout() {
+  const W = ring.clientWidth;
+  if (!W) return;
+  const mobile = W < 760;
+  const ph = panel.offsetHeight;
+  let H, selH, top, gap;
+  if (mobile) {
+    selH = Math.min(W * 0.92, 420) * 0.78;
+    top = 8; gap = 0; H = 0;
+  } else {
+    H = ring.clientHeight;
+    gap = 88;
+    selH = Math.max(220, Math.min(H * 0.52, 400, H - ph - gap - 40));
+    top = Math.max(24, (H - (selH + gap + ph)) / 2 - 6);
+  }
+  const selW = selH * 135 / 195;
+  const cx = W / 2;
+
+  // 3D 뷰포트: 책 자리보다 넉넉하게 (돌렸을 때 잘리지 않도록)
+  const vpH = selH * 1.08, vpW = Math.min(W, selH * 0.95);
+  Object.assign(viewport.style, { left: `${cx - vpW / 2}px`, top: `${top + selH / 2 - vpH / 2}px`, width: `${vpW}px`, height: `${vpH}px` });
+  slot = { x: cx, y: top + selH / 2, h: selH };
+
+  // 시안 카드: 선택된 시안을 뺀 나머지를 왼쪽/오른쪽에 나눔
+  const b = currentBook();
+  const vars = b ? b.variants : [];
+  // 회전목마 순서: 선택된 시안 기준 오른쪽 = 다음, 왼쪽 = 이전 (끝은 반대편으로 이어짐)
+  const n = vars.length, si = Math.max(0, vars.findIndex((v) => v.id === state.variant));
+  const nl = Math.floor((n - 1) / 2), nr = n - 1 - nl;
+  const left = Array.from({ length: nl }, (_, k) => vars[(si - k - 1 + n) % n]);   // 안쪽 → 바깥
+  const right = Array.from({ length: nr }, (_, k) => vars[(si + k + 1) % n]);
+  const cards = new Map($$('.card', cardsBox).map((c) => [c.dataset.id, c]));
+  let bottom = top + selH;
+
+  if (!mobile) {
+    // 같은 반지름 위에 같은 각도 간격으로 → 간격·기울기가 일정하게 늘어남
+    // 카드 사이 간격(pitch)을 원호 길이로 고정하고, 가운데 책과 첫 카드 사이도 같은 리듬으로.
+    // 한쪽 3장이 화면에 다 들어가도록 필요하면 카드를 줄임.
+    const R = W * 0.95;
+    const bookHalf = selW * 0.62;                    // 돌려 놓은 3D 책의 화면상 반폭
+    let cardH = selH * 0.5, cardW, pitch, gapV, a0, step;
+    for (let k = 0; k < 12; k++) {
+      cardW = cardH * 135 / 195;
+      pitch = cardW * 1.4; gapV = pitch - cardW;
+      const inner = bookHalf + gapV * 1.5 + cardW / 2;
+      a0 = Math.asin(Math.min(0.99, inner / R));
+      step = pitch / R;
+      const outerEdge = R * Math.sin(a0 + 2 * step) + cardW * 0.62;
+      if (outerEdge <= W / 2 - 36) break;
+      cardH *= 0.94;
+    }
+    const place = (v, n, sign) => {
+      const a = sign * (a0 + (n - 1) * step);
+      const x = cx + R * Math.sin(a);
+      const y = top + R * (1 - Math.cos(a)) + selH * 0.72;
+      setCard(cards, v, x, y, cardW, cardH, a);
+      bottom = Math.max(bottom, y + cardH / 2);
+    };
+    left.forEach((v, i) => place(v, i + 1, -1));
+    right.forEach((v, i) => place(v, i + 1, 1));
+  } else {
+    // 모바일: 책 아래 완만한 원호 한 줄
+    const others = [...left].reverse().concat(right);
+    const n = others.length;
+    const cardH = Math.min(104, (W - 40) / Math.max(n, 4) / 0.69 * 0.86), cardW = cardH * 135 / 195;
+    const R = W * 1.6, pitch = Math.min(cardW * 1.16, (W - 32 - cardW) / Math.max(1, n - 1));
+    const y0 = top + selH + 54 + cardH / 2;
+    others.forEach((v, i) => {
+      const dx = (i - (n - 1) / 2) * pitch;
+      const a = Math.asin(dx / R);
+      const y = y0 + R * (1 - Math.cos(a));
+      setCard(cards, v, cx + dx, y, cardW, cardH, a);
+      bottom = Math.max(bottom, y + cardH / 2 + 22);
+    });
+  }
+  // 선택된 시안 카드는 가운데로 숨김 (전환 애니메이션용)
+  const sel = currentVariant();
+  if (sel) setCard(cards, sel, cx, top + selH / 2, selW, selH, 0, true);
+  for (const [id, c] of cards) if (!vars.some((v) => v.id === id)) c.remove();
+
+  hint.style.top = `${top + selH + (mobile ? 22 : 40)}px`;
+  const panelTop = mobile ? bottom + 28 : top + selH + gap;
+  panel.style.top = `${panelTop}px`;
+  if (mobile) ring.style.height = `${panelTop + ph + 36}px`; else ring.style.height = '';
+  geo = { mobile, selH };
+  const note = $('.note', ring);
+  if (note) note.style.top = `${top + selH / 2 - 10}px`;
+  resize();
+}
+
+function setCard(cards, v, x, y, w, h, a, selected = false) {
+  let c = cards.get(v.id);
+  if (!c) {
+    c = el('div', { class: 'card', 'data-id': v.id, onclick: () => { if (!dragMoved) selectVariant(v.id); } },
+      el('canvas'), el('div', { class: 'cap' }, v.name));
+    c.style.transition = 'none';
+    cardsBox.append(c);
+    cards.set(v.id, c);
+    requestAnimationFrame(() => { c.style.transition = ''; });
+  }
+  c.classList.toggle('sel', selected);
+  // 반대편 끝으로 넘어가는 카드는 가로질러 날아가지 않고 제자리에서 나타남
+  if (c._x != null && Math.abs(x - c._x) > ring.clientWidth * 0.45) {
+    c.style.transition = 'none'; c.style.opacity = '0';
+    requestAnimationFrame(() => requestAnimationFrame(() => { c.style.transition = ''; c.style.opacity = ''; }));
+  }
+  c._x = x;
+  c.style.width = `${w}px`; c.style.height = `${h}px`;
+  c.style.transform = `translate(${x - w / 2}px, ${y - h / 2}px) rotate(${a}rad)`;
+  c._w = w;
+}
+
+// 카드 표지 칠하기 (표지색 + 박색)
+let cardsQueued = false;
+function paintCards() {
+  if (cardsQueued) return;
+  cardsQueued = true;
+  requestAnimationFrame(() => {
+    cardsQueued = false;
+    const fs = foilSpec();
+    for (const c of $$('.card', cardsBox)) {
+      const f = fronts.get(c.dataset.id);
+      if (!f) continue;
+      const W = Math.round(Math.min(360, (c._w || 120) * Math.min(2, devicePixelRatio || 1) * 1.1));
+      const src = paintCard(f, W, { cover: state.cover, foil: fs.color, foilOn: fs.on, metal: fs.metal > 0.5 });
+      const cv = $('canvas', c);
+      cv.width = src.width; cv.height = src.height;
+      cv.getContext('2d').drawImage(src, 0, 0);
+    }
+  });
+}
+
+// ---------------- 레터링 (상단 1도) ----------------
+function titleOrig() { const v = currentVariant(); const t = v && v.faces.front && v.faces.front.title; return t ? t.ink_mm[1] : null; }
+function titleScale() { const o = titleOrig(); return o && state.titleH ? state.titleH / o : 1; }
+function renderTitle() {
+  const f = fronts.get(state.variant);
+  const box = $('.letter');
+  box.classList.toggle('none', !(f && f.title));
+  if (!(f && f.title)) return;
+  const src = paintTitle(f);
+  const cv = $('#titleCanvas');
+  cv.width = src.width; cv.height = src.height;
+  cv.getContext('2d').drawImage(src, 0, 0);
+  sizeTitle();
+}
+function sizeTitle() {
+  const vw = innerWidth, vh = innerHeight;
+  const base = vw < 760 ? Math.min(48, vw * 0.1) : Math.max(40, Math.min(64, vh * 0.065));
+  const cv = $('#titleCanvas');
+  let h = base;                      // 레터링 확인용: 크기 조절과 무관하게 고정
+  if (cv.width) h = Math.min(h, (vw - 40) * cv.height / cv.width);   // 화면 폭을 넘지 않게
+  $('#letterArt').style.setProperty('--lh', `${h}px`);
+}
+
+// ---------------- 적용 ----------------
+function foilSpec() {
+  const g = state.gloss / 100;
+  if (state.foil === 'custom') return { color: state.foilCustom, metal: 1, rough: 0.06 + (1 - g) * 0.5, on: true, name: '색박' };
+  const f = FOILS.find((x) => x.id === state.foil) || FOILS[0];
+  if (!f.color) return { color: '#000000', metal: 0, rough: 0.5, on: false, name: f.name };
+  const rough = f.metal > 0.5 ? 0.06 + (1 - g) * 0.5 : 0.1 + (1 - g) * 0.45;
+  return { color: f.color, metal: f.metal, rough, on: true, name: f.name };
+}
+
+function apply() {
+  book.setCover('canvas', state.cover);
+  const fs = foilSpec();
+  book.setFoil(fs);
+  book.setDeboss(state.deboss);
+  book.setTitleScale(titleScale());
+  paintCards();
+  sizeTitle();
+  syncUI(fs);
+  writeHash();
+}
+
+// ---------------- UI ----------------
+function buildStaticUI() {
+  const fsw = $('#foilSwatches');
+  for (const f of FOILS) {
+    fsw.append(el('button', { class: 'foil' + (f.metal > 0.5 ? ' metal' : '') + (f.color ? '' : ' blind'), 'data-id': f.id,
+      title: f.name, 'aria-label': f.name, style: f.color ? `--c:${f.color}` : '', onclick: () => { state.foil = f.id; apply(); } }));
+  }
+  const cust = el('label', { class: 'foil custom', 'data-id': 'custom', title: '직접 지정' },
+    el('input', { type: 'color', id: 'foilPicker', 'aria-label': '박 컬러 직접 지정' }));
+  cust.addEventListener('click', () => { state.foil = 'custom'; apply(); });
+  fsw.append(cust);
+  $('#foilPicker').addEventListener('input', (e) => { state.foilCustom = e.target.value; state.foil = 'custom'; apply(); });
+  $('#gloss').addEventListener('input', (e) => { state.gloss = +e.target.value; apply(); });
+  $('#deboss').addEventListener('input', (e) => { state.deboss = +e.target.value; apply(); });
+  const setTitleH = (v) => {
+    const o = titleOrig(); if (!o) return;
+    const mm = Math.max(+$('#titleH').min, Math.min(+$('#titleH').max, Math.round(v * 10) / 10));
+    if (Number.isFinite(mm)) { state.titleH = mm; apply(); }
+  };
+  $('#titleH').addEventListener('input', (e) => setTitleH(+e.target.value));
+  $('#titleHNum').addEventListener('change', (e) => setTitleH(parseFloat(e.target.value)));
+  $$('#views button').forEach((b) => b.addEventListener('click', () => goView(b.dataset.view)));
+  $('#shotBtn').addEventListener('click', screenshot);
+  $('#linkBtn').addEventListener('click', copyLink);
+  $('#modalClose').addEventListener('click', () => { $('#modal').hidden = true; });
+  $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') $('#modal').hidden = true; });
+}
+
+function buildBookTabs() {
+  const tabs = $('#bookTabs');
+  tabs.innerHTML = '';
+  for (const b of manifest.books) tabs.append(el('button', { 'data-id': b.id, onclick: () => selectBook(b.id) }, b.name));
+}
+
+async function selectBook(id) {
+  state.book = id;
+  const b = currentBook();
+  state.cover = (b && BOOK_COVER[b.name]) || '#161616';
+  cardsBox.innerHTML = '';
+  $$('.note', ring).forEach((n) => n.remove());
+  if (b && !b.variants.length) ring.append(el('p', { class: 'note' }, '시안 준비 중'));
+  await Promise.all((b ? b.variants : []).map(async (v) => { if (!fronts.has(v.id)) fronts.set(v.id, await loadFront(v)); }));
+  await selectVariant(b && b.variants[0] ? b.variants[0].id : null);
+}
+
+let selToken = 0;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function selectVariant(id, keepTitle = false) {
+  const my = ++selToken;
+  const b0 = currentBook(), vs = b0 ? b0.variants : [];
+  const prev = state.variant;
+  const fly = !!prev && prev !== id && vs.some((v) => v.id === prev) && vs.some((v) => v.id === id);
+  const oldCard = fly && $(`.card[data-id="${CSS.escape(prev)}"]`, cardsBox);
+  const newCard = fly && $(`.card[data-id="${CSS.escape(id)}"]`, cardsBox);
+  if (fly) {
+    // 3D 책을 같은 자리의 평면 카드로 바꿔 두고 (정면 모습), 새 카드가 날아와 커짐
+    stage3d.style.transition = 'opacity .12s'; stage3d.style.opacity = '0';
+    if (oldCard) { oldCard.style.transition = 'none'; oldCard.classList.remove('sel'); void oldCard.offsetWidth; oldCard.style.transition = ''; }
+    if (newCard) newCard.classList.add('fly');
+  }
+  state.variant = id;
+  const v = currentVariant();
+  if (!keepTitle) state.titleH = titleOrig();
+  layout();
+  if (fly) paintCards();
+  else $('#loading').classList.add('show');
+  viewport.style.visibility = v ? '' : 'hidden';
+  hint.style.visibility = v ? '' : 'hidden';
+  await Promise.all([book.setVariant(v), fly ? wait(640) : null]);
+  if (my !== selToken) return;
+  $('#loading').classList.remove('show');
+  renderTitle();
+  apply();
+  if (fly) {
+    // 가운데에 도착한 카드 → 같은 크기의 3D 책으로 이어받아 돌아섬
+    goView('home', true);
+    if (inst) inst.rotation.y = 0;
+    spin = { t: 0 };
+    stage3d.style.transition = 'opacity .22s'; stage3d.style.opacity = '1';
+    if (newCard) setTimeout(() => newCard.classList.remove('fly'), 60);
+  }
+}
+
+function setRange(inp) {
+  const p = (inp.value - inp.min) / (inp.max - inp.min) * 100;
+  inp.style.setProperty('--p', `${p}%`);
+}
+function syncUI(fs) {
+  $$('#bookTabs button').forEach((b) => b.classList.toggle('on', b.dataset.id === state.book));
+  $$('#foilSwatches .foil').forEach((b) => b.classList.toggle('on', b.dataset.id === state.foil));
+  $('#foilPicker').value = state.foilCustom;
+  $('#foilName').textContent = state.foil === 'custom' ? state.foilCustom.toUpperCase() : fs.name;
+  $('#gloss').value = state.gloss;
+  $('#glossVal').textContent = state.gloss >= 60 ? `유광 ${state.gloss}` : state.gloss >= 30 ? `반광 ${state.gloss}` : `무광 ${state.gloss}`;
+  $('#gloss').disabled = state.foil === 'blind';
+  $('#deboss').value = state.deboss;
+  $('#debossVal').textContent = state.deboss.toFixed(2) + 'mm';
+  const o = titleOrig();
+  ['#titleH', '#titleHNum'].forEach((q) => { $(q).disabled = !o; });
+  if (o) {
+    $('#titleH').min = (o * 0.5).toFixed(1);
+    $('#titleH').max = (o * 1.8).toFixed(1);
+    $('#titleH').value = state.titleH;
+    if (document.activeElement !== $('#titleHNum')) $('#titleHNum').value = state.titleH.toFixed(1);
+  } else $('#titleHNum').value = '';
+  ['#titleH', '#gloss', '#deboss'].forEach((q) => setRange($(q)));
+}
+
+// ---------------- 링크 / 캡처 ----------------
+// 해시는 영문·숫자·하이픈만 사용 (공유 링크 호환)
+function writeHash() {
+  const bi = manifest.books.findIndex((b) => b.id === state.book);
+  const b = manifest.books[bi];
+  const vi = b ? b.variants.findIndex((v) => v.id === state.variant) : -1;
+  const tok = ['n', Math.max(0, bi), Math.max(0, vi), state.foil, state.foilCustom.slice(1),
+    state.gloss, Math.round(state.deboss * 100), Math.round((state.titleH || 0) * 10)].join('-').toLowerCase();
+  try { history.replaceState(null, '', location.search + '#' + tok); } catch { /* 일부 뷰어에서는 막혀 있음 */ }
+  return tok;
+}
+function readHash() {
+  const p = location.hash.slice(1).split('-');
+  if (p[0] !== 'n' || p.length < 8) return null;
+  const b = manifest.books[+p[1]];
+  if (!b) return null;
+  const v = b.variants[+p[2]];
+  return {
+    book: b.id, variant: v ? v.id : null,
+    look: {
+      foil: FOILS.some((f) => f.id === p[3]) || p[3] === 'custom' ? p[3] : 'gold',
+      foilCustom: /^[0-9a-f]{6}$/i.test(p[4] || '') ? '#' + p[4].toLowerCase() : state.foilCustom,
+      gloss: Math.max(0, Math.min(100, +p[5] || 0)), deboss: Math.max(0, Math.min(0.6, (+p[6] || 0) / 100)),
+    },
+    titleH: +p[7] > 0 ? +p[7] / 10 : null,
+  };
+}
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1800);
+}
+function openSheet(title, body) {
+  $('#modalTitle').textContent = title;
+  const c = $('#modalBody'); c.innerHTML = ''; c.append(...body);
+  $('#modal').hidden = false;
+}
+async function copyLink() {
+  const tok = writeHash();
+  const url = location.href.split('#')[0] + '#' + tok;
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('현재 조합 링크를 복사했어요');
+  } catch {
+    const inp = el('input', { class: 'linkbox', readonly: '', value: url });
+    openSheet('현재 조합 링크', [inp, el('p', {}, '링크를 길게 눌러(또는 전체 선택 후) 복사하세요.')]);
+    setTimeout(() => { inp.focus(); inp.select(); }, 50);
+  }
+}
+// 레터링 + 가운데 3D 책을 한 장으로
+function screenshot() {
+  const pr = renderer.getPixelRatio(), W0 = innerWidth, H0 = innerHeight;
+  const vw = Math.round(slot.h * 1.05), vh = Math.round(slot.h * 1.16);
+  renderer.setPixelRatio(Math.max(2, pr));
+  renderer.setSize(vw, vh, false);
+  camera.setViewOffset(W0, H0, W0 / 2 - vw / 2, H0 / 2 - vh / 2, vw, vh);
+  renderer.render(scene, camera);
+  const src = renderer.domElement;
+  const tcv = $('#titleCanvas');
+  const hasT = !$('.letter').classList.contains('none') && tcv.width;
+  const tH = hasT ? Math.round(src.height * 0.11) : 0;
+  const tW = hasT ? Math.round(tH * tcv.width / tcv.height) : 0;
+  const pad = Math.round(src.height * 0.08);
+  const out = document.createElement('canvas');
+  out.width = Math.max(src.width, tW + pad * 2) + pad * 2;
+  out.height = src.height + (hasT ? tH + pad : 0) + pad * 2;
+  const g = out.getContext('2d');
+  g.fillStyle = '#f4f4f2'; g.fillRect(0, 0, out.width, out.height);
+  if (hasT) g.drawImage(tcv, (out.width - tW) / 2, pad, tW, tH);
+  g.drawImage(src, (out.width - src.width) / 2, pad + (hasT ? tH + pad : 0));
+  renderer.setPixelRatio(pr); resize();
+
+  const b = currentBook(), v = currentVariant();
+  const name = `${b ? b.name : 'book'}_${v ? v.name : ''}_${state.foil}.png`;
+  const url = out.toDataURL('image/png');
+  openSheet('이미지 저장', [
+    el('img', { src: url, alt: name, class: 'shot' }),
+    el('p', {}, '이미지를 길게 누르거나 우클릭해서 저장할 수 있어요.'),
+    el('a', { href: url, download: name, class: 'btn' }, 'PNG 다운로드'),
+  ]);
+}
+
+// ---------------- 시작 ----------------
+(async function init() {
+  buildStaticUI();
+  try {
+    const r = await fetch('data/manifest.json', { cache: 'no-store' });
+    manifest = await r.json();
+  } catch (e) {
+    console.error(e);
+  }
+  if (DEMO > 1) {
+    // 배치 확인용: 첫 시안을 복제 (?demo=7)
+    const any = manifest.books.find((b) => b.variants.length);
+    for (const b of manifest.books) {
+      if (!any) break;
+      const v0 = b.variants[0] || any.variants[0];
+      b.variants = Array.from({ length: DEMO }, (_, i) => ({ ...v0, id: `${v0.id}_${i}`, name: `시안 ${String.fromCharCode(65 + i)}` }));
+    }
+  }
+  await book.load('assets/book.json');
+  inst = book.instance();
+  inst.rotation.y = BOOK_ROT;
+  addEventListener('resize', resize);
+  addEventListener('keydown', (e) => {
+    if (e.target.closest && e.target.closest('input')) return;
+    const b = currentBook(); if (!b || b.variants.length < 2) return;
+    const i = b.variants.findIndex((v) => v.id === state.variant), n = b.variants.length;
+    if (e.key === 'ArrowRight') selectVariant(b.variants[(i + 1) % n].id);
+    if (e.key === 'ArrowLeft') selectVariant(b.variants[(i - 1 + n) % n].id);
+    if (e.key === 'Escape' && document.body.classList.contains('zoomed')) goView(curView);
+  });
+  $('#zoomOut').addEventListener('click', () => goView(curView));
+  setupSwipe();
+  buildBookTabs();
+  new ResizeObserver(() => { layout(); sizeTitle(); }).observe(ring);
+  addEventListener('resize', sizeTitle);
+  const fromHash = readHash();
+  if (fromHash) {
+    Object.assign(state, fromHash.look);
+    await selectBook(fromHash.book);
+    if (fromHash.variant) await selectVariant(fromHash.variant);
+    if (fromHash.titleH && titleOrig()) { state.titleH = fromHash.titleH; apply(); }
+  } else {
+    const first = manifest.books.find((b) => b.variants.length) || manifest.books[0];
+    if (first) await selectBook(first.id);
+  }
+  goView('home', true);
+  document.body.classList.add('ready');
+})();
+
+// ---------------- 시안 원호 스와이프 ----------------
+// 카드 영역을 가로로 끌면 회전목마처럼 한 칸씩 넘어감 (왼쪽으로 끌면 다음 시안)
+let dragMoved = false;
+function setupSwipe() {
+  let x0 = null, y0 = 0, acc = 0, pid = null, horiz = false;
+  const step = (d) => {
+    const b = currentBook(); if (!b || b.variants.length < 2) return;
+    const n = b.variants.length, i = b.variants.findIndex((v) => v.id === state.variant);
+    selectVariant(b.variants[(i + d + n) % n].id);
+  };
+  cardsBox.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    x0 = e.clientX; y0 = e.clientY; acc = 0; pid = e.pointerId; horiz = false; dragMoved = false;
+  });
+  cardsBox.addEventListener('pointermove', (e) => {
+    if (x0 == null || e.pointerId !== pid) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    if (!horiz) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx)) { x0 = null; return; }   // 세로 스크롤은 그대로
+      horiz = true; dragMoved = true;
+      try { cardsBox.setPointerCapture(pid); } catch { /* */ }
+    }
+    acc += dx; x0 = e.clientX; y0 = e.clientY;
+    const thr = Math.max(50, ring.clientWidth * (geo && geo.mobile ? 0.14 : 0.09));
+    while (acc <= -thr) { acc += thr; step(1); }
+    while (acc >= thr) { acc -= thr; step(-1); }
+  });
+  const end = (e) => {
+    if (e.pointerId !== pid) return;
+    if (horiz && Math.abs(acc) > 24) step(acc < 0 ? 1 : -1);    // 짧게 휙 넘긴 경우
+    x0 = null; pid = null;
+    setTimeout(() => { dragMoved = false; }, 0);
+  };
+  cardsBox.addEventListener('pointerup', end);
+  cardsBox.addEventListener('pointercancel', end);
+}
+</script>

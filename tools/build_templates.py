@@ -1,0 +1,221 @@
+"""
+templates/<책 이름>/<시안 이름>.ai  ->  site/data/...  + site/data/manifest.json
+
+AI 파일 규칙 (PDF 호환 저장 필수)
+  - 대지 1 : 앞표지   (135 x 195 mm)
+  - 대지 2 : 책등     (20 x 195 mm)
+  - 대지 3 : 뒤표지   (135 x 195 mm)
+  - 텍스트/벡터(배경 없음) = 형압 + 박
+  - 배치된 이미지          = 표지에 붙이는 사진(인쇄물), 살짝 눌러 앉힌 형태로 표현
+사용법:  python tools/build_templates.py   (또는 build.bat 더블클릭)
+"""
+import json, re, shutil, sys, warnings
+from pathlib import Path
+
+warnings.filterwarnings("ignore")
+import numpy as np
+import pymupdf
+from PIL import Image
+from scipy.ndimage import gaussian_filter
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "templates"
+OUT = ROOT / "site" / "data"
+PX_PER_MM = 10            # 텍스처 해상도
+MM = 72 / 25.4            # pt per mm
+BOOK_ORDER = ["춘향전", "낯선 여인의 키스"]
+
+
+def natural_key(s):
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", s)]
+
+
+def slug(s):
+    return re.sub(r"[^0-9A-Za-z가-힣_-]+", "_", s).strip("_") or "x"
+
+
+def find_title_rect(page):
+    """앞표지 제목(레터링) 영역: 아웃라인된 벡터가 있으면 그 묶음, 없으면 가장 큰 글자 줄."""
+    rects = [pymupdf.Rect(d["rect"]) for d in page.get_drawings() if d.get("fill") is not None and d["rect"].width < page.rect.width * 0.95]
+    spans = [s for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"] if s["text"].strip()]
+    max_txt = max([s["size"] for s in spans], default=0)
+    if rects:
+        u = pymupdf.Rect(rects[0])
+        for r in rects[1:]:
+            u |= r
+        if u.height > max_txt * 1.2:
+            return u
+    if spans:
+        big = max(spans, key=lambda s: s["size"])
+        u = pymupdf.Rect(big["bbox"])
+        for s in spans:  # 같은 줄의 같은 크기 글자 묶기
+            r = pymupdf.Rect(s["bbox"])
+            if abs(s["size"] - big["size"]) < 0.5 and abs(r.y0 - u.y0) < big["size"] * 0.5:
+                u |= r
+        return u
+    return None
+
+
+def deboss_height(foil, panel):
+    height = np.clip(gaussian_filter(foil, 1.1) * 1.15, 0, 1)
+    return np.maximum(height, gaussian_filter(panel, 1.6) * 0.75)
+
+
+def save_rgb(arr3, path):
+    Image.fromarray((np.clip(arr3, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB").save(path, optimize=True)
+
+
+def render_face(doc_path, page_no, out_dir, face):
+    """Return dict describing the generated face textures."""
+    doc = pymupdf.open(doc_path)
+    page = doc[page_no]
+    zoom = PX_PER_MM / MM
+    mat = pymupdf.Matrix(zoom, zoom)
+
+    # 사진 자리 (사진은 쓰지 않고 흰 사각형 판으로만 표시)
+    rects = []
+    for info in page.get_image_info():
+        r = pymupdf.Rect(info["bbox"]) & page.rect
+        if not r.is_empty and r.width > 2 and r.height > 2:
+            rects.append(r)
+    full_alpha = None
+    if rects:
+        pix = page.get_pixmap(matrix=mat, alpha=True)
+        full_alpha = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., -1].astype(np.float32) / 255.0
+
+    title_rect = find_title_rect(page) if face == "front" else None
+
+    for x in {i[0] for i in page.get_images(full=True)}:
+        try:
+            page.delete_image(x)
+        except Exception:
+            pass
+    pix = page.get_pixmap(matrix=mat, alpha=True)
+    foil = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., -1].astype(np.float32) / 255.0
+    h, w = foil.shape
+
+    panel = np.zeros_like(foil)
+    if full_alpha is not None:
+        box = np.zeros_like(foil)
+        for r in rects:
+            x0, y0, x1, y1 = [int(round(v * zoom)) for v in (r.x0, r.y0, r.x1, r.y1)]
+            box[max(0, y0):min(h, y1), max(0, x0):min(w, x1)] = 1.0
+        panel = np.clip(full_alpha - foil, 0, 1) * box
+        from scipy.ndimage import binary_fill_holes
+        panel = binary_fill_holes(panel > 0.5).astype(np.float32)
+
+    title = None
+    if title_rect is not None:
+        m = int(2 * PX_PER_MM)
+        x0 = max(0, int(title_rect.x0 * zoom) - m); x1 = min(w, int(title_rect.x1 * zoom) + m)
+        y0 = max(0, int(title_rect.y0 * zoom) - m); y1 = min(h, int(title_rect.y1 * zoom) + m)
+        region = foil[y0:y1, x0:x1].copy()
+        ys, xs = np.where(region > 0.05)
+        if len(ys):
+            iy0, iy1, ix0, ix1 = ys.min() + y0, ys.max() + y0 + 1, xs.min() + x0, xs.max() + x0 + 1
+            pad = 6
+            cy0, cy1, cx0, cx1 = max(0, iy0 - pad), min(h, iy1 + pad), max(0, ix0 - pad), min(w, ix1 + pad)
+            tf = foil[cy0:cy1, cx0:cx1].copy()
+            save_rgb(np.stack([tf, deboss_height(tf, np.zeros_like(tf)), np.zeros_like(tf)], -1), out_dir / "title_mask.png")
+            foil[cy0:cy1, cx0:cx1] = 0
+            title = {
+                "mask": "title_mask.png",
+                # 앞표지 기준 정규화 좌표 (왼쪽 위 원점)
+                "rect": [cx0 / w, cy0 / h, (cx1 - cx0) / w, (cy1 - cy0) / h],
+                "ink_mm": [round((ix1 - ix0) / PX_PER_MM, 2), round((iy1 - iy0) / PX_PER_MM, 2)],
+            }
+
+    save_rgb(np.stack([foil, deboss_height(foil, panel), panel], -1), out_dir / f"{face}_mask.png")
+    doc.close()
+    res = {"mask": f"{face}_mask.png", "photo": None, "w": w, "h": h}
+    if title:
+        res["title"] = title
+    return res
+
+
+def make_thumb(out_dir, faces):
+    """썸네일: 회색 바탕 + 검은 글자 + 흰 사각형."""
+    m = np.asarray(Image.open(out_dir / faces["front"]["mask"]).convert("RGB")).astype(np.float32) / 255
+    foil, panel = m[..., 0], m[..., 2]
+    t = faces["front"].get("title")
+    if t:
+        tm = np.asarray(Image.open(out_dir / t["mask"]).convert("RGB")).astype(np.float32)[..., 0] / 255
+        H, W = foil.shape
+        x0, y0 = int(round(t["rect"][0] * W)), int(round(t["rect"][1] * H))
+        foil[y0:y0 + tm.shape[0], x0:x0 + tm.shape[1]] = np.maximum(foil[y0:y0 + tm.shape[0], x0:x0 + tm.shape[1]], tm)
+    bg = np.array([0.91, 0.91, 0.9]); ink = np.array([0.08, 0.08, 0.08]); white = np.array([0.99, 0.99, 0.98])
+    img = bg * (1 - foil[..., None]) + ink * foil[..., None]
+    img = img * (1 - panel[..., None]) + white * panel[..., None]
+    im = Image.fromarray((img * 255).astype(np.uint8)).resize((162, 234), Image.LANCZOS)
+    im.save(out_dir / "thumb.jpg", quality=88)
+
+
+def classify_pages(doc):
+    """Front / spine / back by page order, spine = narrow page."""
+    pages = [(i, p.rect) for i, p in enumerate(doc)]
+    narrow = [i for i, r in pages if r.width < r.height * 0.3]
+    wide = [i for i, r in pages if r.width >= r.height * 0.3]
+    res = {}
+    if wide:
+        res["front"] = wide[0]
+    if len(wide) > 1:
+        res["back"] = wide[1]
+    if narrow:
+        res["spine"] = narrow[0]
+    return res
+
+
+def build():
+    OUT.mkdir(parents=True, exist_ok=True)
+    books = []
+    dirs = [d for d in SRC.iterdir() if d.is_dir()] if SRC.exists() else []
+    dirs.sort(key=lambda d: (BOOK_ORDER.index(d.name) if d.name in BOOK_ORDER else 99, natural_key(d.name)))
+    for bdir in dirs:
+        book = {"id": slug(bdir.name), "name": bdir.name, "variants": []}
+        files = sorted([f for f in bdir.iterdir() if f.suffix.lower() in (".ai", ".pdf")], key=lambda f: natural_key(f.stem))
+        for f in files:
+            vid = slug(f.stem)
+            out_dir = OUT / book["id"] / vid
+            out_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                doc = pymupdf.open(f)
+                pages = classify_pages(doc)
+                info = doc[pages["front"]].rect
+                doc.close()
+            except Exception as e:
+                print(f"  ! {f.name}: 열 수 없음 (PDF 호환 저장 확인) - {e}")
+                continue
+            faces = {}
+            for face, pno in pages.items():
+                faces[face] = render_face(f, pno, out_dir, face)
+            make_thumb(out_dir, faces)
+            for old in out_dir.glob("*_photo.jpg"):
+                old.unlink(missing_ok=True)
+            base = f"data/{book['id']}/{vid}/"
+            for v in faces.values():
+                v["mask"] = base + v["mask"]
+                if v.get("title"):
+                    v["title"]["mask"] = base + v["title"]["mask"]
+            book["variants"].append({
+                "id": vid, "name": f.stem, "thumb": base + "thumb.jpg",
+                "size_mm": [round(info.width / MM, 1), round(info.height / MM, 1)],
+                "faces": faces,
+                "mtime": int(f.stat().st_mtime),
+            })
+            print(f"  + {bdir.name} / {f.stem}  ({', '.join(faces)})")
+        books.append(book)
+    # 삭제된 시안 폴더 정리
+    keep = {(b["id"], v["id"]) for b in books for v in b["variants"]}
+    for bd in [d for d in OUT.iterdir() if d.is_dir()]:
+        for vd in [d for d in bd.iterdir() if d.is_dir()]:
+            if (bd.name, vd.name) not in keep:
+                shutil.rmtree(vd, ignore_errors=True)
+        if not any(bd.iterdir()):
+            shutil.rmtree(bd, ignore_errors=True)
+    (OUT / "manifest.json").write_text(json.dumps({"books": books}, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"완료: {sum(len(b['variants']) for b in books)}개 시안 -> {OUT}")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    build()

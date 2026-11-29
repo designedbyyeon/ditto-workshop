@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>표지 시안 비교</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/three.module.js",
+  "three/addons/": "./vendor/three/addons/"
+} }
+</script>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div id="bookTabs" class="tabs"></div>
+  </header>
+
+  <section class="letter">
+    <div class="art" id="letterArt"><canvas id="titleCanvas"></canvas></div>
+  </section>
+
+  <main class="ring" id="ring">
+    <div id="viewport"><div id="loading"><span></span></div></div>
+    <div id="cards"></div>
+    <p class="hint" id="hint"><b>드래그로 돌려 보기</b> · 확대해서 질감 보기</p>
+
+    <div class="panel" id="panel">
+      <div class="row">
+        <span class="lab">박</span>
+        <div class="foils" id="foilSwatches"></div>
+        <span class="val" id="foilName"></span>
+      </div>
+      <div class="row">
+        <span class="lab">레터링 크기</span>
+        <input type="range" id="titleH" min="4" max="20" step="0.1" aria-label="제목 높이">
+        <span class="val"><input type="number" id="titleHNum" step="0.1" inputmode="decimal" aria-label="제목 높이 mm">mm</span>
+      </div>
+      <div class="row">
+        <span class="lab">박 광택</span>
+        <input type="range" id="gloss" min="0" max="100" step="1" aria-label="박 광택">
+        <span class="val" id="glossVal"></span>
+      </div>
+      <div class="row">
+        <span class="lab">형압 깊이</span>
+        <input type="range" id="deboss" min="0" max="0.6" step="0.05" aria-label="형압 깊이">
+        <span class="val" id="debossVal"></span>
+      </div>
+      <div class="actions">
+        <div class="seg" id="views">
+          <button data-view="home">기본</button>
+          <button data-view="front">정면</button>
+          <button data-view="spine">책등</button>
+          <button data-view="back">뒷면</button>
+        </div>
+        <button id="linkBtn" class="ghost">링크 복사</button>
+        <button id="shotBtn" class="solid">이미지 저장</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<button id="zoomOut" class="solid">원래 크기로</button>
+<div id="toast"></div>
+<div id="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><strong id="modalTitle"></strong><button id="modalClose" aria-label="닫기">✕</button></div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
