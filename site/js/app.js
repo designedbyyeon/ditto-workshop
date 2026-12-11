@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Book } from './book.js';
 import { loadFront, paintCard, paintTitle } from './lettering.js';
+import { templateFromFile } from './upload.js';
 
 // ---------------- 프리셋 ----------------
 const FOILS = [
@@ -18,6 +19,13 @@ const FOILS = [
 ];
 // 표지색은 책마다 고정 (캔버스 천)
 const BOOK_COVER = { '춘향전': '#9cc93f', '낯선 여인의 키스': '#161616' };
+// 직접 올린 템플릿: 표지색을 고를 수 있음
+const UPLOAD_ID = 'upload';
+const COVERS = [
+  { name: '검정', color: '#161616' }, { name: '연두', color: '#9cc93f' }, { name: '남색', color: '#1f2b4a' },
+  { name: '버건디', color: '#5b1b25' }, { name: '진녹', color: '#1f3d2c' }, { name: '회색', color: '#8d8c88' },
+  { name: '하늘', color: '#9fb8cf' }, { name: '아이보리', color: '#e9e3d3' },
+];
 const BOOK_ROT = 0.72;           // 가운데 책 기본 각도 (책등이 왼쪽에 보이도록)
 const BOOK_H = 390;              // 모델 높이 (0.5mm 단위)
 
@@ -26,6 +34,7 @@ const state = {
   book: null, variant: null, cover: '#161616',
   foil: 'gold', foilCustom: '#e9c472',
   gloss: 80, deboss: 0.25, titleH: null,   // 박 광택(유광 80)·형압 깊이(0.25mm)는 고정
+  uploadCover: '#161616',
 };
 let manifest = { books: [] };
 const fronts = new Map();        // "책 id/시안 id" -> 앞표지 이미지
@@ -421,6 +430,16 @@ function buildStaticUI() {
   cust.addEventListener('click', () => { state.foil = 'custom'; apply(); });
   fsw.append(cust);
   $('#foilPicker').addEventListener('input', (e) => { state.foilCustom = e.target.value; state.foil = 'custom'; apply(); });
+  const csw = $('#coverSwatches');
+  for (const c of COVERS) {
+    csw.append(el('button', { class: 'foil', 'data-c': c.color, title: c.name, 'aria-label': `표지 ${c.name}`, style: `--c:${c.color}`,
+      onclick: () => { state.uploadCover = state.cover = c.color; apply(); } }));
+  }
+  const ccust = el('label', { class: 'foil custom', 'data-c': 'custom', title: '직접 지정' },
+    el('input', { type: 'color', id: 'coverPicker', 'aria-label': '표지 색 직접 지정' }));
+  csw.append(ccust);
+  $('#coverPicker').addEventListener('input', (e) => { state.uploadCover = state.cover = e.target.value; apply(); });
+  setupUpload();
   const setTitleH = (v) => {
     const o = titleOrig(); if (!o) return;
     const mm = Math.max(+$('#titleH').min, Math.min(+$('#titleH').max, Math.round(v * 10) / 10));
@@ -439,12 +458,73 @@ function buildBookTabs() {
   const tabs = $('#bookTabs');
   tabs.innerHTML = '';
   for (const b of manifest.books) tabs.append(el('button', { 'data-id': b.id, onclick: () => selectBook(b.id) }, b.name));
+  $$('#bookTabs button').forEach((x) => x.classList.toggle('on', x.dataset.id === state.book));
+}
+
+// ---------------- 템플릿 올리기 ----------------
+// 파일은 브라우저 안에서만 읽음 (서버로 보내지 않음). 올린 파일마다 '내 템플릿'의 시안 하나
+function setupUpload() {
+  const inp = $('#uploadInput');
+  $('#uploadBtn').addEventListener('click', () => inp.click());
+  inp.addEventListener('change', () => { const fs = [...inp.files]; inp.value = ''; addTemplates(fs); });
+  const dz = $('#dropZone');
+  let depth = 0;
+  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; dz.hidden = false; });
+  addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; if (--depth <= 0) { depth = 0; dz.hidden = true; } });
+  addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; dz.hidden = true;
+    addTemplates([...e.dataTransfer.files]);
+  });
+}
+let uploading = false;
+async function addTemplates(files) {
+  files = files.filter((f) => /\.(ai|pdf)$/i.test(f.name));
+  if (!files.length) { toast('.ai 또는 .pdf 파일을 올려 주세요'); return; }
+  if (uploading) return;
+  uploading = true;
+  const btn = $('#uploadBtn');
+  btn.classList.add('busy');
+  let last = null;
+  try {
+    for (const f of files) {
+      toast(`템플릿 읽는 중… ${f.name}`);
+      $('#loading').classList.add('show');
+      try {
+        const v = await templateFromFile(f);
+        let ub = manifest.books.find((b) => b.id === UPLOAD_ID);
+        if (!ub) { ub = { id: UPLOAD_ID, name: '내 템플릿', variants: [], upload: true }; manifest.books.push(ub); buildBookTabs(); }
+        let name = v.name, k = 2;
+        while (ub.variants.some((x) => x.name === name)) name = `${v.name} (${k++})`;
+        v.name = name;
+        ub.variants.push(v);
+        fronts.set(UPLOAD_ID + '/' + v.id, await loadFront(v));
+        last = v;
+      } catch (e) {
+        console.error(e);
+        openSheet('템플릿을 읽지 못했어요', [el('p', {}, `${f.name}: ${e && e.message ? e.message : e}`)]);
+      }
+    }
+    if (last) {
+      if (state.book !== UPLOAD_ID) await selectBook(UPLOAD_ID);
+      layout();
+      await selectVariant(last.id);
+      toast(`'${last.name}' 시안을 불러왔어요`);
+    }
+  } finally {
+    $('#loading').classList.remove('show');
+    btn.classList.remove('busy');
+    uploading = false;
+  }
 }
 
 async function selectBook(id) {
   state.book = id;
   const b = currentBook();
-  state.cover = (b && BOOK_COVER[b.name]) || '#161616';
+  state.cover = b && b.upload ? state.uploadCover : (b && BOOK_COVER[b.name]) || '#161616';
+  $('#coverRow').hidden = !(b && b.upload);
   cardsBox.innerHTML = '';
   $$('.note', ring).forEach((n) => n.remove());
   if (b && !b.variants.length) ring.append(el('p', { class: 'note' }, '시안 준비 중'));
@@ -499,6 +579,10 @@ function syncUI(fs) {
   $$('#foilSwatches .foil').forEach((b) => b.classList.toggle('on', b.dataset.id === state.foil));
   $('#foilPicker').value = state.foilCustom;
   $('#foilName').textContent = state.foil === 'custom' ? state.foilCustom.toUpperCase() : fs.name;
+  const cv = COVERS.find((c) => c.color === state.cover);
+  $$('#coverSwatches .foil').forEach((b) => b.classList.toggle('on', cv ? b.dataset.c === cv.color : b.dataset.c === 'custom'));
+  $('#coverPicker').value = state.cover;
+  $('#coverName').textContent = cv ? cv.name : state.cover.toUpperCase();
   const o = titleOrig();
   ['#titleH', '#titleHNum'].forEach((q) => { $(q).disabled = !o; });
   if (o) {
@@ -513,6 +597,8 @@ function syncUI(fs) {
 // ---------------- 링크 / 캡처 ----------------
 // 해시는 영문·숫자·하이픈만 사용 (공유 링크 호환)
 function writeHash() {
+  const cb = currentBook();
+  if (cb && cb.upload) return '';
   const bi = manifest.books.findIndex((b) => b.id === state.book);
   const b = manifest.books[bi];
   const vi = b ? b.variants.findIndex((v) => v.id === state.variant) : -1;
@@ -546,6 +632,8 @@ function openSheet(title, body) {
   $('#modal').hidden = false;
 }
 async function copyLink() {
+  const b = currentBook();
+  if (b && b.upload) { toast('올린 템플릿은 이 기기에서만 볼 수 있어 링크로 공유되지 않아요'); return; }
   const tok = writeHash();
   const url = location.href.split('#')[0] + '#' + tok;
   try {
@@ -641,7 +729,7 @@ function screenshot() {
   setTimeout(async () => {
     for (const b of manifest.books) {
       for (const v of b.variants) {
-        const q = '?' + (v.mtime || '');
+        const q = v.mtime ? '?' + v.mtime : '';
         for (const f of Object.values(v.faces || {})) {
           if (f.mask) book.tex(f.mask + q, false);
           if (f.title) book.tex(f.title.mask + q, false);

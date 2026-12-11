@@ -51,7 +51,7 @@ def main():
 
     # JS 합치기
     imports, bodies = [], []
-    for name in ("fabric.js", "book.js", "lettering.js", "app.js"):
+    for name in ("fabric.js", "book.js", "lettering.js", "upload.js", "app.js"):
         src = (SITE / "js" / name).read_text(encoding="utf-8")
         out = []
         for line in src.splitlines():
