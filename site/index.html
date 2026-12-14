@@ -17,8 +17,6 @@
 <div class="app">
   <header class="top">
     <div id="bookTabs" class="tabs"></div>
-    <button id="uploadBtn" class="upload" title="템플릿 파일(.ai)을 올려 직접 확인하기"><span class="plus">+</span><span class="txt">템플릿 올리기</span></button>
-    <input type="file" id="uploadInput" accept=".ai,.pdf" multiple hidden>
   </header>
 
   <main class="ring" id="ring">
@@ -31,11 +29,6 @@
     <p class="hint" id="hint"><b>드래그로 돌려 보기</b> · 확대해서 질감 보기</p>
 
     <div class="panel" id="panel">
-      <div class="row" id="coverRow" hidden>
-        <span class="lab">표지</span>
-        <div class="foils" id="coverSwatches"></div>
-        <span class="val" id="coverName"></span>
-      </div>
       <div class="row">
         <span class="lab">박</span>
         <div class="foils" id="foilSwatches"></div>
@@ -62,7 +55,6 @@
 
 <button id="zoomOut" class="solid">원래 크기로</button>
 <div id="toast"></div>
-<div id="dropZone" hidden><p>여기에 템플릿 파일(.ai)을 놓으세요</p></div>
 <div id="modal" hidden>
   <div class="modal-card">
     <div class="modal-head"><strong id="modalTitle"></strong><button id="modalClose" aria-label="닫기">✕</button></div>

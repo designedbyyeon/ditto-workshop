@@ -151,27 +151,12 @@ html.compact, html.compact body { height: auto; }
 .compact .seg button { padding: 5px 8px; }
 .compact .ghost, .compact .solid { padding: 7px 11px; }
 
-/* ---- 템플릿 올리기 ---- */
-.top { gap: 8px; align-items: center; }
-.upload { display: inline-flex; align-items: center; gap: 5px; padding: 7px 13px; border-radius: 999px; font-weight: 500; font-size: 13px; color: var(--ink); background: #fff; box-shadow: inset 0 0 0 1px rgba(0,0,0,.14); transition: background .2s, box-shadow .2s; white-space: nowrap; }
-.upload:hover { background: #fafaf8; box-shadow: inset 0 0 0 1px rgba(0,0,0,.3); }
-.upload .plus { font-size: 15px; line-height: 1; }
-.upload.busy { pointer-events: none; opacity: .55; }
-.compact .upload { width: 34px; height: 34px; padding: 0; justify-content: center; }
-.compact .upload .txt { display: none; }
-.row[hidden] { display: none; }
-#dropZone { position: fixed; inset: 12px; z-index: 70; border: 2px dashed var(--ink); border-radius: 18px; background: rgba(244,244,242,.88); display: flex; align-items: center; justify-content: center; pointer-events: none; }
-#dropZone[hidden] { display: none; }
-#dropZone p { font-size: 15px; font-weight: 600; }
-
 </style>
 <script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 
 <div class="app">
   <header class="top">
     <div id="bookTabs" class="tabs"></div>
-    <button id="uploadBtn" class="upload" title="템플릿 파일(.ai)을 올려 직접 확인하기"><span class="plus">+</span><span class="txt">템플릿 올리기</span></button>
-    <input type="file" id="uploadInput" accept=".ai,.pdf" multiple hidden>
   </header>
 
   <main class="ring" id="ring">
@@ -184,11 +169,6 @@ html.compact, html.compact body { height: auto; }
     <p class="hint" id="hint"><b>드래그로 돌려 보기</b> · 확대해서 질감 보기</p>
 
     <div class="panel" id="panel">
-      <div class="row" id="coverRow" hidden>
-        <span class="lab">표지</span>
-        <div class="foils" id="coverSwatches"></div>
-        <span class="val" id="coverName"></span>
-      </div>
       <div class="row">
         <span class="lab">박</span>
         <div class="foils" id="foilSwatches"></div>
@@ -215,7 +195,6 @@ html.compact, html.compact body { height: auto; }
 
 <button id="zoomOut" class="solid">원래 크기로</button>
 <div id="toast"></div>
-<div id="dropZone" hidden><p>여기에 템플릿 파일(.ai)을 놓으세요</p></div>
 <div id="modal" hidden>
   <div class="modal-card">
     <div class="modal-head"><strong id="modalTitle"></strong><button id="modalClose" aria-label="닫기">✕</button></div>
@@ -594,7 +573,7 @@ vec3 sampleMask(sampler2D s, vec2 uv, out vec2 g) {
     const loaded = await Promise.all(keys.map(async ([k]) => {
       const f = faces[k];
       if (!f) return [null, null];
-      const q = v.mtime ? '?' + v.mtime : '';
+      const q = '?' + (v.mtime || '');
       return Promise.all([this.tex(f.mask && f.mask + q, false), null]);
     }));
     keys.forEach(([, s, c], i) => {
@@ -605,7 +584,7 @@ vec3 sampleMask(sampler2D s, vec2 uv, out vec2 g) {
     const t = faces.front && faces.front.title;
     this.title = t || null;
     U.uHasTitle.value = t ? 1 : 0;
-    U.uTitle.value = t ? await this.tex(t.mask + (v.mtime ? '?' + v.mtime : ''), false) : this.blank;
+    U.uTitle.value = t ? await this.tex(t.mask + '?' + (v.mtime || ''), false) : this.blank;
     this.setTitleScale(this.titleScale || 1);
   }
 
@@ -831,7 +810,7 @@ class Lettering {
 async function loadFront(v) {
   const f = v && v.faces && v.faces.front;
   if (!f) return null;
-  const q = v.mtime ? '?' + v.mtime : '';
+  const q = '?' + (v.mtime || '');
   const [mask, title] = await Promise.all([loadImage(f.mask + q), f.title ? loadImage(f.title.mask + q) : null]);
   return { mask, title, rect: f.title ? f.title.rect : null };
 }
@@ -866,255 +845,6 @@ function paintTitle(face) {
   return cv;
 }
 
-// ---- upload.js ----
-// 직접 올린 템플릿(.ai / .pdf) → 시안 하나
-// 파일은 서버로 보내지 않고 브라우저 안에서만 읽음. tools/build_templates.py 와 같은 마스크를 만듦
-//   R = 박(벡터 전부), G = 형압 높이, B = 사진 자리(흰 판)
-// 템플릿 규칙 (Illustrator에서 'PDF 호환 파일 만들기'를 켜고 저장)
-//   - 좁은 대지 = 책등, 넓은 대지 = 순서대로 앞표지, 뒤표지
-//   - X 표시가 있는 빈 사각형(또는 배치한 사진) = 사진 자리 → 흰 판
-//   - 앞표지에서 가장 큰 글자 줄 = 제목 → 레터링 크기 조절·상단 레터링에 사용
-const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/';
-const PX = 10;                 // 텍스처 px/mm (기존 시안과 같음)
-const PT = 72 / 25.4;          // pt/mm
-const TITLE_SS = 3;            // 제목은 3배 해상도
-const SPINE_MM = 20;           // 3D 모델 책등 폭
-
-let pdfjsP = null;
-function pdfjs() {
-  if (!pdfjsP) {
-    pdfjsP = import(PDFJS + 'build/pdf.min.mjs').then((m) => {
-      m.GlobalWorkerOptions.workerSrc = PDFJS + 'build/pdf.worker.min.mjs';
-      return m;
-    });
-    pdfjsP.catch(() => { pdfjsP = null; });
-  }
-  return pdfjsP;
-}
-
-function canvas(w, h) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  return [c, c.getContext('2d', { willReadFrequently: true })];
-}
-
-// 페이지(또는 그 일부)를 투명 바탕으로 그려 알파(0~1)만 꺼냄
-async function renderAlpha(page, scale, clip = null) {
-  const vp = page.getViewport({ scale, offsetX: clip ? -clip[0] : 0, offsetY: clip ? -clip[1] : 0 });
-  const w = clip ? clip[2] : Math.round(vp.width), h = clip ? clip[3] : Math.round(vp.height);
-  const [c, g] = canvas(w, h);
-  await page.render({ canvasContext: g, viewport: vp, background: 'rgba(0,0,0,0)', annotationMode: 0 }).promise;
-  const d = g.getImageData(0, 0, w, h).data;
-  const a = new Float32Array(w * h);
-  for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] / 255;
-  c.width = c.height = 0;
-  return { a, w, h };
-}
-
-// 가우시안 흐림 (가로·세로 분리)
-function blur(src, w, h, sigma) {
-  const r = Math.max(1, Math.ceil(sigma * 3)), k = new Float32Array(r * 2 + 1);
-  let s = 0;
-  for (let i = -r; i <= r; i++) { k[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma)); s += k[i + r]; }
-  for (let i = 0; i < k.length; i++) k[i] /= s;
-  const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) {
-    const o = y * w;
-    for (let x = 0; x < w; x++) {
-      let v = 0;
-      for (let i = -r; i <= r; i++) { const xx = x + i; if (xx >= 0 && xx < w) v += src[o + xx] * k[i + r]; }
-      tmp[o + x] = v;
-    }
-  }
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let v = 0;
-      for (let i = -r; i <= r; i++) { const yy = y + i; if (yy >= 0 && yy < h) v += tmp[yy * w + x] * k[i + r]; }
-      out[y * w + x] = v;
-    }
-  }
-  return out;
-}
-
-function debossHeight(foil, panel, w, h, k = 1) {
-  const f = blur(foil, w, h, 1.1 * k);
-  const p = panel ? blur(panel, w, h, 1.6 * k) : null;
-  const out = new Float32Array(w * h);
-  for (let i = 0; i < out.length; i++) out[i] = Math.max(Math.min(1, f[i] * 1.15), p ? p[i] * 0.75 : 0);
-  return out;
-}
-
-// 사진 자리 찾기: X 표시 빈 사각형(선만 있고 테두리에 몰림) 또는 꽉 찬 큰 사각형(배치 사진)
-function findPanels(a, w, h) {
-  const lab = new Int32Array(w * h), stack = new Int32Array(w * h);
-  const rects = [];
-  const minFrame = 8 * PX, minSolid = 15 * PX, band = Math.max(3, Math.round(0.8 * PX));
-  let n = 0;
-  for (let s = 0; s < w * h; s++) {
-    if (lab[s] || a[s] < 0.5) continue;
-    n++;
-    let sp = 0, x0 = w, y0 = h, x1 = 0, y1 = 0;
-    const pix = [];
-    stack[sp++] = s; lab[s] = n;
-    while (sp) {
-      const p = stack[--sp], x = p % w, y = (p - x) / w;
-      pix.push(p);
-      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-      for (let dy = -1; dy <= 1; dy++) {
-        const yy = y + dy; if (yy < 0 || yy >= h) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          const xx = x + dx; if (xx < 0 || xx >= w) continue;
-          const q = yy * w + xx;
-          if (!lab[q] && a[q] >= 0.5) { lab[q] = n; stack[sp++] = q; }
-        }
-      }
-    }
-    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, area = bw * bh, cnt = pix.length;
-    if (area > w * h * 0.8) continue;                       // 배경처럼 대지를 거의 다 덮는 것은 제외
-    // 사각 테두리: 네 변이 모두 거의 끝까지 그어져 있어야 함 (원·타원 로고 테두리는 제외)
-    const top = new Uint8Array(bw), bot = new Uint8Array(bw), lef = new Uint8Array(bh), rig = new Uint8Array(bh);
-    for (const p of pix) {
-      const x = p % w, y = (p - x) / w;
-      if (y - y0 < band) top[x - x0] = 1;
-      if (y1 - y < band) bot[x - x0] = 1;
-      if (x - x0 < band) lef[y - y0] = 1;
-      if (x1 - x < band) rig[y - y0] = 1;
-    }
-    const cov = (arr) => arr.reduce((s, v) => s + v, 0) / arr.length;
-    const sides = Math.min(cov(top), cov(bot), cov(lef), cov(rig));
-    const frame = bw >= minFrame && bh >= minFrame && cnt / area < 0.25 && sides > 0.9;
-    const solid = bw >= minSolid && bh >= minSolid && cnt / area > 0.92;
-    if (frame || solid) rects.push([x0, y0, x1 + 1, y1 + 1]);
-  }
-  return rects;
-}
-
-// 앞표지 제목: 잉크가 있는 가로 띠 중 가장 높은 것 (3mm 이상)
-function findTitle(foil, w, h) {
-  const rows = new Uint8Array(h);
-  for (let y = 0; y < h; y++) { const o = y * w; for (let x = 0; x < w; x++) if (foil[o + x] > 0.3) { rows[y] = 1; break; } }
-  const gap = Math.round(1.2 * PX);
-  let best = null, y = 0;
-  while (y < h) {
-    if (!rows[y]) { y++; continue; }
-    let y0 = y, y1 = y, miss = 0;
-    for (y = y + 1; y < h; y++) {
-      if (rows[y]) { y1 = y; miss = 0; } else if (++miss > gap) break;
-    }
-    const bh = y1 - y0 + 1;
-    if (bh >= 3 * PX && bh <= 60 * PX && (!best || bh > best[1] - best[0])) best = [y0, y1 + 1];
-  }
-  if (!best) return null;
-  let x0 = w, x1 = 0;
-  for (let yy = best[0]; yy < best[1]; yy++) {
-    const o = yy * w;
-    for (let x = 0; x < w; x++) if (foil[o + x] > 0.05) { if (x < x0) x0 = x; if (x > x1) x1 = x; }
-  }
-  return x1 > x0 ? [x0, best[0], x1 + 1, best[1]] : null;
-}
-
-// 채널 배열 → PNG blob URL
-async function toURL(chs, w, h) {
-  const [c, g] = canvas(w, h);
-  const im = g.createImageData(w, h), d = im.data;
-  for (let i = 0; i < w * h; i++) {
-    d[i * 4] = Math.round(Math.min(1, chs[0][i]) * 255);
-    d[i * 4 + 1] = Math.round(Math.min(1, chs[1][i]) * 255);
-    d[i * 4 + 2] = chs[2] ? Math.round(Math.min(1, chs[2][i]) * 255) : 0;
-    d[i * 4 + 3] = 255;
-  }
-  g.putImageData(im, 0, 0);
-  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-  c.width = c.height = 0;
-  return URL.createObjectURL(blob);
-}
-
-async function face(page, kind) {
-  const scale = PX / PT;
-  let { a: foil, w, h } = await renderAlpha(page, scale);
-  const panel = new Float32Array(w * h);
-  for (const [x0, y0, x1, y1] of findPanels(foil, w, h)) {
-    for (let y = Math.max(0, y0 - 2); y < Math.min(h, y1 + 2); y++) {
-      for (let x = Math.max(0, x0 - 2); x < Math.min(w, x1 + 2); x++) {
-        foil[y * w + x] = 0;
-        if (x >= x0 && x < x1 && y >= y0 && y < y1) panel[y * w + x] = 1;
-      }
-    }
-  }
-  const res = { w, h, photo: null };
-
-  if (kind === 'front') {
-    const t = findTitle(foil, w, h);
-    if (t) {
-      const [ix0, iy0, ix1, iy1] = t, pad = 6;
-      const cx0 = Math.max(0, ix0 - pad), cy0 = Math.max(0, iy0 - pad), cx1 = Math.min(w, ix1 + pad), cy1 = Math.min(h, iy1 + pad);
-      const S = TITLE_SS;
-      const hi = await renderAlpha(page, scale * S, [cx0 * S, cy0 * S, (cx1 - cx0) * S, (cy1 - cy0) * S]);
-      res.title = {
-        mask: await toURL([hi.a, debossHeight(hi.a, null, hi.w, hi.h, S)], hi.w, hi.h),
-        rect: [cx0 / w, cy0 / h, (cx1 - cx0) / w, (cy1 - cy0) / h],
-        ink_mm: [+((ix1 - ix0) / PX).toFixed(2), +((iy1 - iy0) / PX).toFixed(2)],
-      };
-      for (let y = cy0; y < cy1; y++) foil.fill(0, y * w + cx0, y * w + cx1);
-    }
-  }
-
-  if (kind === 'spine' && Math.abs(w - SPINE_MM * PX) > PX / 2) {
-    // 3D 책등(20mm)에 맞춤: 내용이 가운데 20mm 안에 있으면 가운데만 자르고, 넘치면 폭을 줄임
-    const tw = SPINE_MM * PX;
-    let x0 = w, x1 = -1;
-    for (let i = 0; i < foil.length; i++) if (foil[i] > 0.05) { const x = i % w; if (x < x0) x0 = x; if (x > x1) x1 = x; }
-    const off = Math.round((w - tw) / 2);
-    const fits = w > tw && (x1 < 0 || (x0 >= off && x1 < off + tw));
-    const pick = (src) => {
-      const out = new Float32Array(tw * h);
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < tw; x++) {
-          const sx = fits ? x + off : Math.min(w - 1, Math.floor((x + 0.5) * w / tw));
-          out[y * tw + x] = src[y * w + sx];
-        }
-      }
-      return out;
-    };
-    foil = pick(foil);
-    const p2 = pick(panel);
-    w = tw; res.w = tw;
-    res.mask = await toURL([foil, debossHeight(foil, p2, w, h), p2], w, h);
-    return res;
-  }
-
-  res.mask = await toURL([foil, debossHeight(foil, panel, w, h), panel], w, h);
-  return res;
-}
-
-let seq = 0;
-async function templateFromFile(file) {
-  const lib = await pdfjs();
-  const data = new Uint8Array(await file.arrayBuffer());
-  let doc;
-  try {
-    doc = await lib.getDocument({
-      data, cMapUrl: PDFJS + 'cmaps/', cMapPacked: true,
-      standardFontDataUrl: PDFJS + 'standard_fonts/', isEvalSupported: false,
-    }).promise;
-  } catch (e) {
-    throw new Error('파일을 읽을 수 없어요. Illustrator에서 "PDF 호환 파일 만들기"를 켜고 다시 저장해 주세요.');
-  }
-  const pages = [];
-  for (let i = 1; i <= doc.numPages; i++) {
-    const p = await doc.getPage(i), vp = p.getViewport({ scale: 1 });
-    pages.push({ p, w: vp.width, h: vp.height });
-  }
-  const narrow = pages.filter((x) => x.w < x.h * 0.3), wide = pages.filter((x) => x.w >= x.h * 0.3);
-  if (!wide.length) { doc.destroy(); throw new Error('앞표지 대지를 찾지 못했어요.'); }
-  const faces = { front: await face(wide[0].p, 'front') };
-  if (narrow[0]) faces.spine = await face(narrow[0].p, 'spine');
-  if (wide[1]) faces.back = await face(wide[1].p, 'back');
-  const size_mm = [+(wide[0].w / PT).toFixed(1), +(wide[0].h / PT).toFixed(1)];
-  doc.destroy();
-  const name = file.name.replace(/\.(ai|pdf)$/i, '');
-  return { id: `u${++seq}`, name, size_mm, faces, upload: true };
-}
-
 // ---- app.js ----
 
 // ---------------- 프리셋 ----------------
@@ -1131,13 +861,6 @@ const FOILS = [
 ];
 // 표지색은 책마다 고정 (캔버스 천)
 const BOOK_COVER = { '춘향전': '#9cc93f', '낯선 여인의 키스': '#161616' };
-// 직접 올린 템플릿: 표지색을 고를 수 있음
-const UPLOAD_ID = 'upload';
-const COVERS = [
-  { name: '검정', color: '#161616' }, { name: '연두', color: '#9cc93f' }, { name: '남색', color: '#1f2b4a' },
-  { name: '버건디', color: '#5b1b25' }, { name: '진녹', color: '#1f3d2c' }, { name: '회색', color: '#8d8c88' },
-  { name: '하늘', color: '#9fb8cf' }, { name: '아이보리', color: '#e9e3d3' },
-];
 const BOOK_ROT = 0.72;           // 가운데 책 기본 각도 (책등이 왼쪽에 보이도록)
 const BOOK_H = 390;              // 모델 높이 (0.5mm 단위)
 
@@ -1146,7 +869,6 @@ const state = {
   book: null, variant: null, cover: '#161616',
   foil: 'gold', foilCustom: '#e9c472',
   gloss: 80, deboss: 0.25, titleH: null,   // 박 광택(유광 80)·형압 깊이(0.25mm)는 고정
-  uploadCover: '#161616',
 };
 let manifest = { books: [] };
 const fronts = new Map();        // "책 id/시안 id" -> 앞표지 이미지
@@ -1542,16 +1264,6 @@ function buildStaticUI() {
   cust.addEventListener('click', () => { state.foil = 'custom'; apply(); });
   fsw.append(cust);
   $('#foilPicker').addEventListener('input', (e) => { state.foilCustom = e.target.value; state.foil = 'custom'; apply(); });
-  const csw = $('#coverSwatches');
-  for (const c of COVERS) {
-    csw.append(el('button', { class: 'foil', 'data-c': c.color, title: c.name, 'aria-label': `표지 ${c.name}`, style: `--c:${c.color}`,
-      onclick: () => { state.uploadCover = state.cover = c.color; apply(); } }));
-  }
-  const ccust = el('label', { class: 'foil custom', 'data-c': 'custom', title: '직접 지정' },
-    el('input', { type: 'color', id: 'coverPicker', 'aria-label': '표지 색 직접 지정' }));
-  csw.append(ccust);
-  $('#coverPicker').addEventListener('input', (e) => { state.uploadCover = state.cover = e.target.value; apply(); });
-  setupUpload();
   const setTitleH = (v) => {
     const o = titleOrig(); if (!o) return;
     const mm = Math.max(+$('#titleH').min, Math.min(+$('#titleH').max, Math.round(v * 10) / 10));
@@ -1570,73 +1282,12 @@ function buildBookTabs() {
   const tabs = $('#bookTabs');
   tabs.innerHTML = '';
   for (const b of manifest.books) tabs.append(el('button', { 'data-id': b.id, onclick: () => selectBook(b.id) }, b.name));
-  $$('#bookTabs button').forEach((x) => x.classList.toggle('on', x.dataset.id === state.book));
-}
-
-// ---------------- 템플릿 올리기 ----------------
-// 파일은 브라우저 안에서만 읽음 (서버로 보내지 않음). 올린 파일마다 '내 템플릿'의 시안 하나
-function setupUpload() {
-  const inp = $('#uploadInput');
-  $('#uploadBtn').addEventListener('click', () => inp.click());
-  inp.addEventListener('change', () => { const fs = [...inp.files]; inp.value = ''; addTemplates(fs); });
-  const dz = $('#dropZone');
-  let depth = 0;
-  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
-  addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; dz.hidden = false; });
-  addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
-  addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; if (--depth <= 0) { depth = 0; dz.hidden = true; } });
-  addEventListener('drop', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault(); depth = 0; dz.hidden = true;
-    addTemplates([...e.dataTransfer.files]);
-  });
-}
-let uploading = false;
-async function addTemplates(files) {
-  files = files.filter((f) => /\.(ai|pdf)$/i.test(f.name));
-  if (!files.length) { toast('.ai 또는 .pdf 파일을 올려 주세요'); return; }
-  if (uploading) return;
-  uploading = true;
-  const btn = $('#uploadBtn');
-  btn.classList.add('busy');
-  let last = null;
-  try {
-    for (const f of files) {
-      toast(`템플릿 읽는 중… ${f.name}`);
-      $('#loading').classList.add('show');
-      try {
-        const v = await templateFromFile(f);
-        let ub = manifest.books.find((b) => b.id === UPLOAD_ID);
-        if (!ub) { ub = { id: UPLOAD_ID, name: '내 템플릿', variants: [], upload: true }; manifest.books.push(ub); buildBookTabs(); }
-        let name = v.name, k = 2;
-        while (ub.variants.some((x) => x.name === name)) name = `${v.name} (${k++})`;
-        v.name = name;
-        ub.variants.push(v);
-        fronts.set(UPLOAD_ID + '/' + v.id, await loadFront(v));
-        last = v;
-      } catch (e) {
-        console.error(e);
-        openSheet('템플릿을 읽지 못했어요', [el('p', {}, `${f.name}: ${e && e.message ? e.message : e}`)]);
-      }
-    }
-    if (last) {
-      if (state.book !== UPLOAD_ID) await selectBook(UPLOAD_ID);
-      layout();
-      await selectVariant(last.id);
-      toast(`'${last.name}' 시안을 불러왔어요`);
-    }
-  } finally {
-    $('#loading').classList.remove('show');
-    btn.classList.remove('busy');
-    uploading = false;
-  }
 }
 
 async function selectBook(id) {
   state.book = id;
   const b = currentBook();
-  state.cover = b && b.upload ? state.uploadCover : (b && BOOK_COVER[b.name]) || '#161616';
-  $('#coverRow').hidden = !(b && b.upload);
+  state.cover = (b && BOOK_COVER[b.name]) || '#161616';
   cardsBox.innerHTML = '';
   $$('.note', ring).forEach((n) => n.remove());
   if (b && !b.variants.length) ring.append(el('p', { class: 'note' }, '시안 준비 중'));
@@ -1691,10 +1342,6 @@ function syncUI(fs) {
   $$('#foilSwatches .foil').forEach((b) => b.classList.toggle('on', b.dataset.id === state.foil));
   $('#foilPicker').value = state.foilCustom;
   $('#foilName').textContent = state.foil === 'custom' ? state.foilCustom.toUpperCase() : fs.name;
-  const cv = COVERS.find((c) => c.color === state.cover);
-  $$('#coverSwatches .foil').forEach((b) => b.classList.toggle('on', cv ? b.dataset.c === cv.color : b.dataset.c === 'custom'));
-  $('#coverPicker').value = state.cover;
-  $('#coverName').textContent = cv ? cv.name : state.cover.toUpperCase();
   const o = titleOrig();
   ['#titleH', '#titleHNum'].forEach((q) => { $(q).disabled = !o; });
   if (o) {
@@ -1709,8 +1356,6 @@ function syncUI(fs) {
 // ---------------- 링크 / 캡처 ----------------
 // 해시는 영문·숫자·하이픈만 사용 (공유 링크 호환)
 function writeHash() {
-  const cb = currentBook();
-  if (cb && cb.upload) return '';
   const bi = manifest.books.findIndex((b) => b.id === state.book);
   const b = manifest.books[bi];
   const vi = b ? b.variants.findIndex((v) => v.id === state.variant) : -1;
@@ -1744,8 +1389,6 @@ function openSheet(title, body) {
   $('#modal').hidden = false;
 }
 async function copyLink() {
-  const b = currentBook();
-  if (b && b.upload) { toast('올린 템플릿은 이 기기에서만 볼 수 있어 링크로 공유되지 않아요'); return; }
   const tok = writeHash();
   const url = location.href.split('#')[0] + '#' + tok;
   try {
@@ -1841,7 +1484,7 @@ function screenshot() {
   setTimeout(async () => {
     for (const b of manifest.books) {
       for (const v of b.variants) {
-        const q = v.mtime ? '?' + v.mtime : '';
+        const q = '?' + (v.mtime || '');
         for (const f of Object.values(v.faces || {})) {
           if (f.mask) book.tex(f.mask + q, false);
           if (f.title) book.tex(f.title.mask + q, false);

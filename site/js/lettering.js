@@ -166,7 +166,7 @@ export class Lettering {
 export async function loadFront(v) {
   const f = v && v.faces && v.faces.front;
   if (!f) return null;
-  const q = v.mtime ? '?' + v.mtime : '';
+  const q = '?' + (v.mtime || '');
   const [mask, title] = await Promise.all([loadImage(f.mask + q), f.title ? loadImage(f.title.mask + q) : null]);
   return { mask, title, rect: f.title ? f.title.rect : null };
 }

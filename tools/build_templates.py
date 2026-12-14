@@ -405,6 +405,144 @@ def build():
     print(f"완료: {sum(len(b['variants']) for b in books)}개 시안 -> {OUT}")
 
 
+
+# ── 최종안 (261214_탬플릿) ─────────────────────────────────────────────
+# 템플릿 파일 하나에 시안별로 대지 3개씩 (책등, 앞표지, 뒤표지). 시안 번호는 일러스트레이터 캔버스의
+# 대지 위 라벨에만 있어 PDF로 읽히지 않으므로, 대지 순서대로 여기 적어 둠 (낯선 여인의 키스는 D-2가 D-1보다 앞).
+FINAL = ROOT / "261214_탬플릿"
+FINAL_SETS = {
+    "춘향전": ("춘향전_탬플릿.ai", ["C", "D", "A", "B"]),
+    "낯선 여인의 키스": ("낯선여인의키스_탬플릿.ai", ["A", "B-1", "B-2", "C", "D-2", "D-1"]),
+}
+SPINE_MM = 20            # 3D 모델 책등 폭
+EDGE_MM = 0.8            # 대지 가장자리 재단·접지 선 지움
+TITLE_GAP_MM = 1.2       # 제목 줄 묶음: 이보다 좁은 빈 줄은 같은 줄
+
+
+def _alpha(page, zoom, clip=None):
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=True, clip=clip)
+    return np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., -1].astype(np.float32) / 255.0
+
+
+def _boxes(page):
+    """선만 있는 사각형(사진 자리 X 상자, 바코드 자리) - 대지 안쪽에 있는 것만"""
+    W, H = page.rect.width, page.rect.height
+    out = []
+    for d in page.get_drawings():
+        r = d["rect"]
+        if d["type"] == "s" and r.width > 8 * MM and r.height > 8 * MM and r.x0 >= 0 and r.y0 >= 0 and r.x1 <= W and r.y1 <= H:
+            if not any(abs(r.x0 - o.x0) < 1 and abs(r.y0 - o.y0) < 1 and abs(r.x1 - o.x1) < 1 and abs(r.y1 - o.y1) < 1 for o in out):
+                out.append(pymupdf.Rect(r))
+    return out
+
+
+def final_face(doc, page_no, out_dir, face):
+    page = doc[page_no]
+    zoom = PX_PER_MM / MM
+    foil = _alpha(page, zoom).copy()
+    h, w = foil.shape
+    e = int(round(EDGE_MM * PX_PER_MM))
+    foil[:e, :] = 0; foil[-e:, :] = 0; foil[:, :e] = 0; foil[:, -e:] = 0
+    panel = np.zeros_like(foil)
+    for r in _boxes(page):
+        x0, y0, x1, y1 = [int(round(v * zoom)) for v in (r.x0, r.y0, r.x1, r.y1)]
+        m = int(round(0.6 * PX_PER_MM))
+        foil[max(0, y0 - m):y1 + m, max(0, x0 - m):x1 + m] = 0      # 상자 선과 X 지움
+        panel[y0:y1, x0:x1] = 1.0
+    if face == "spine" and w > SPINE_MM * PX_PER_MM:
+        sw = SPINE_MM * PX_PER_MM
+        a = (w - sw) // 2
+        lost = foil[:, :a].sum() + foil[:, a + sw:].sum()
+        if lost > 1:
+            print(f"    ! 책등 {w / PX_PER_MM:.1f}mm → {SPINE_MM}mm: 바깥 잉크 {lost:.0f}px 잘림")
+        foil, panel = foil[:, a:a + sw].copy(), panel[:, a:a + sw].copy()
+        h, w = foil.shape
+    res = {"mask": f"{face}_mask.png", "photo": None, "w": w, "h": h}
+    title = None
+    if face == "front":
+        pb = int(np.where(panel.any(axis=1))[0].max()) + 1 if panel.any() else int(h * 0.3)
+        rows = foil[pb:int(h * 0.9)].max(axis=1) > 0.05
+        bands, start, gap = [], None, 0
+        for i, on in enumerate(rows):
+            if on:
+                if start is None:
+                    start = i
+                gap, end = 0, i
+            elif start is not None:
+                gap += 1
+                if gap > TITLE_GAP_MM * PX_PER_MM:
+                    bands.append((start, end + 1)); start = None
+        if start is not None:
+            bands.append((start, end + 1))
+        if bands:
+            b0, b1 = max(bands, key=lambda b: b[1] - b[0])
+            y0, y1 = pb + b0, pb + b1
+            xs = np.where(foil[y0:y1].max(axis=0) > 0.05)[0]
+            x0, x1 = int(xs.min()), int(xs.max()) + 1
+            m = 4
+            clip = pymupdf.Rect((x0 - m) / zoom, (y0 - m) / zoom, (x1 + m) / zoom, (y1 + m) / zoom)
+            ink = _alpha(page, zoom * TITLE_SS, clip)
+            ys2, xs2 = np.where(ink > 0.05)
+            ink = ink[ys2.min():ys2.max() + 1, xs2.min():xs2.max() + 1]
+            foil[y0 - m:y1 + m, x0 - m:x1 + m] = 0
+            pad = 6
+            res["title"] = {"rect": [(x0 - pad) / w, (y0 - pad) / h, (x1 - x0 + 2 * pad) / w, (y1 - y0 + 2 * pad) / h]}
+            title = (ink, (y1 - y0) / PX_PER_MM, y0 / PX_PER_MM)
+    save_rgb(np.stack([foil, deboss_height(foil, panel), panel], -1), out_dir / f"{face}_mask.png")
+    return res, title
+
+
+def build_final():
+    OUT.mkdir(parents=True, exist_ok=True)
+    books = []
+    for name in BOOK_ORDER:
+        fname, labels = FINAL_SETS[name]
+        f = FINAL / fname
+        doc = pymupdf.open(f)
+        assert doc.page_count == 3 * len(labels), (f.name, doc.page_count, labels)
+        book = {"id": slug(name), "name": name, "variants": []}
+        for k, lab in sorted(enumerate(labels), key=lambda t: natural_key(t[1])):
+            vname = f"시안 {lab}"
+            vid = slug(vname)
+            out_dir = OUT / book["id"] / vid
+            out_dir.mkdir(parents=True, exist_ok=True)
+            pages = {"spine": 3 * k, "front": 3 * k + 1, "back": 3 * k + 2}
+            for face, pno in pages.items():   # 대지 크기로 확인: 책등은 좁은 대지
+                r = doc[pno].rect
+                assert (r.width < r.height * 0.3) == (face == "spine"), (vname, face, pno)
+            faces, title = {}, None
+            for face, pno in pages.items():
+                faces[face], t = final_face(doc, pno, out_dir, face)
+                title = title or t
+            if title:
+                ink, hmm, top = title
+                put_title(out_dir, faces["front"], ink, hmm, top)
+            make_thumb(out_dir, faces)
+            base = f"data/{book['id']}/{vid}/"
+            for v in faces.values():
+                v["mask"] = base + v["mask"]
+                if v.get("title"):
+                    v["title"]["mask"] = base + v["title"]["mask"]
+            fr = doc[pages["front"]].rect
+            book["variants"].append({
+                "id": vid, "name": vname, "thumb": base + "thumb.jpg",
+                "size_mm": [round(fr.width / MM, 1), round(fr.height / MM, 1)],
+                "faces": faces, "mtime": int(f.stat().st_mtime),
+            })
+            print(f"  + {name} / {vname}  (대지 {3 * k + 1}-{3 * k + 3})")
+        doc.close()
+        books.append(book)
+    keep = {(b["id"], v["id"]) for b in books for v in b["variants"]}
+    for bd in [d for d in OUT.iterdir() if d.is_dir()]:
+        for vd in [d for d in bd.iterdir() if d.is_dir()]:
+            if (bd.name, vd.name) not in keep:
+                shutil.rmtree(vd, ignore_errors=True)
+        if not any(bd.iterdir()):
+            shutil.rmtree(bd, ignore_errors=True)
+    (OUT / "manifest.json").write_text(json.dumps({"books": books}, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"완료: {sum(len(b['variants']) for b in books)}개 시안 -> {OUT}")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    build()
+    build_final() if FINAL.exists() else build()

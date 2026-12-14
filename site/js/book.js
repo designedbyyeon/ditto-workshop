@@ -236,7 +236,7 @@ vec3 sampleMask(sampler2D s, vec2 uv, out vec2 g) {
     const loaded = await Promise.all(keys.map(async ([k]) => {
       const f = faces[k];
       if (!f) return [null, null];
-      const q = v.mtime ? '?' + v.mtime : '';
+      const q = '?' + (v.mtime || '');
       return Promise.all([this.tex(f.mask && f.mask + q, false), null]);
     }));
     keys.forEach(([, s, c], i) => {
@@ -247,7 +247,7 @@ vec3 sampleMask(sampler2D s, vec2 uv, out vec2 g) {
     const t = faces.front && faces.front.title;
     this.title = t || null;
     U.uHasTitle.value = t ? 1 : 0;
-    U.uTitle.value = t ? await this.tex(t.mask + (v.mtime ? '?' + v.mtime : ''), false) : this.blank;
+    U.uTitle.value = t ? await this.tex(t.mask + '?' + (v.mtime || ''), false) : this.blank;
     this.setTitleScale(this.titleScale || 1);
   }
 
