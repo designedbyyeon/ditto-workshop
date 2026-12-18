@@ -14,10 +14,13 @@ const FOILS = [
   { id: 'black', name: '먹박', color: '#121212', metal: 0 },
   { id: 'white', name: '백박', color: '#f3efe6', metal: 0 },
   { id: 'red', name: '적박', color: '#b3242a', metal: 0.55 },
+  { id: 'green', name: '녹박', color: '#3fb86b', metal: 0.7 },
   { id: 'blind', name: '형압만', color: null, metal: 0 },
 ];
 // 표지색은 책마다 고정 (캔버스 천)
 const BOOK_COVER = { '춘향전': '#9cc93f', '낯선 여인의 키스': '#161616' };
+// 책마다 기본 박 (책을 고를 때 적용, 공유 링크로 열면 링크의 박 유지)
+const BOOK_FOIL = { '낯선 여인의 키스': 'green' };
 const BOOK_ROT = 0.72;           // 가운데 책 기본 각도 (책등이 왼쪽에 보이도록)
 const BOOK_H = 390;              // 모델 높이 (0.5mm 단위)
 
@@ -441,10 +444,11 @@ function buildBookTabs() {
   for (const b of manifest.books) tabs.append(el('button', { 'data-id': b.id, onclick: () => selectBook(b.id) }, b.name));
 }
 
-async function selectBook(id) {
+async function selectBook(id, keepLook = false) {
   state.book = id;
   const b = currentBook();
   state.cover = (b && BOOK_COVER[b.name]) || '#161616';
+  if (!keepLook) state.foil = (b && BOOK_FOIL[b.name]) || 'gold';
   cardsBox.innerHTML = '';
   $$('.note', ring).forEach((n) => n.remove());
   if (b && !b.variants.length) ring.append(el('p', { class: 'note' }, '시안 준비 중'));
@@ -628,7 +632,7 @@ function screenshot() {
   const fromHash = readHash();
   if (fromHash) {
     Object.assign(state, fromHash.look);
-    await selectBook(fromHash.book);
+    await selectBook(fromHash.book, true);
     if (fromHash.variant) await selectVariant(fromHash.variant);
     if (fromHash.titleH && titleOrig()) { state.titleH = fromHash.titleH; apply(); }
   } else {

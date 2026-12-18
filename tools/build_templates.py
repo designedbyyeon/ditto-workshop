@@ -415,6 +415,7 @@ FINAL_SETS = {
     "낯선 여인의 키스": ("낯선여인의키스_탬플릿.ai", ["A", "B-1", "B-2", "C", "D-2", "D-1"]),
 }
 SPINE_MM = 20            # 3D 모델 책등 폭
+FINAL_PHOTO = {"낯선 여인의 키스": "낯선 여인의 키스_사진.jpg"}   # 앞표지 사진 자리에 넣을 사진 (없으면 흰 판)
 EDGE_MM = 0.8            # 대지 가장자리 재단·접지 선 지움
 TITLE_GAP_MM = 1.2       # 제목 줄 묶음: 이보다 좁은 빈 줄은 같은 줄
 
@@ -492,6 +493,24 @@ def final_face(doc, page_no, out_dir, face):
     return res, title
 
 
+def put_photo(out_dir, face, src):
+    """앞표지 크기의 사진 텍스처: 사진 자리(마스크 B)에 사진을 꽉 채워(가운데 맞춤) 넣고 나머지는 흰색"""
+    m = np.asarray(Image.open(out_dir / face["mask"]).convert("RGB"))[..., 2] > 127
+    ys, xs = np.where(m)
+    x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    S = 2   # 표지보다 2배 해상도
+    W, H = face["w"] * S, face["h"] * S
+    bw, bh = (x1 - x0) * S, (y1 - y0) * S
+    im = Image.open(src).convert("RGB")
+    k = max(bw / im.width, bh / im.height)
+    im = im.resize((max(bw, round(im.width * k)), max(bh, round(im.height * k))), Image.LANCZOS)
+    l, t = (im.width - bw) // 2, (im.height - bh) // 2
+    out = Image.new("RGB", (W, H), (255, 255, 255))
+    out.paste(im.crop((l, t, l + bw, t + bh)), (x0 * S, y0 * S))
+    out.save(out_dir / "front_photo.jpg", quality=90)
+    return "front_photo.jpg"
+
+
 def build_final():
     OUT.mkdir(parents=True, exist_ok=True)
     books = []
@@ -517,12 +536,20 @@ def build_final():
             if title:
                 ink, hmm, top = title
                 put_title(out_dir, faces["front"], ink, hmm, top)
+            ph = FINAL / FINAL_PHOTO[name] if name in FINAL_PHOTO else None
+            if ph and ph.exists():
+                faces["front"]["photo"] = put_photo(out_dir, faces["front"], ph)
             make_thumb(out_dir, faces)
             base = f"data/{book['id']}/{vid}/"
             for v in faces.values():
                 v["mask"] = base + v["mask"]
                 if v.get("title"):
                     v["title"]["mask"] = base + v["title"]["mask"]
+                if v.get("photo"):
+                    v["photo"] = base + v["photo"]
+            for old in out_dir.glob("*_photo.jpg"):
+                if not faces["front"].get("photo"):
+                    old.unlink(missing_ok=True)
             fr = doc[pages["front"]].rect
             book["variants"].append({
                 "id": vid, "name": vname, "thumb": base + "thumb.jpg",

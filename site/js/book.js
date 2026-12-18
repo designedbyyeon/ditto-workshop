@@ -237,12 +237,12 @@ vec3 sampleMask(sampler2D s, vec2 uv, out vec2 g) {
       const f = faces[k];
       if (!f) return [null, null];
       const q = '?' + (v.mtime || '');
-      return Promise.all([this.tex(f.mask && f.mask + q, false), null]);
+      return Promise.all([this.tex(f.mask && f.mask + q, false), f.photo ? this.tex(f.photo + q, true) : null]);
     }));
     keys.forEach(([, s, c], i) => {
       const [m, p] = loaded[i];
       U['uMask' + s].value = m || this.blank;
-      U['uPhoto' + s].value = this.white; // 사진 대신 흰 사각형
+      U['uPhoto' + s].value = p || this.white; // 사진이 없으면 흰 사각형
     });
     const t = faces.front && faces.front.title;
     this.title = t || null;

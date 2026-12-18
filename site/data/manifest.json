@@ -46,7 +46,7 @@
        "h": 1950
       }
      },
-     "mtime": 1797232742
+     "mtime": 1797236757
     },
     {
      "id": "시안_B",
@@ -90,7 +90,7 @@
        "h": 1950
       }
      },
-     "mtime": 1797232742
+     "mtime": 1797236757
     },
     {
      "id": "시안_C",
@@ -134,7 +134,7 @@
        "h": 1950
       }
      },
-     "mtime": 1797232742
+     "mtime": 1797236757
     },
     {
      "id": "시안_D",
@@ -178,7 +178,7 @@
        "h": 1950
       }
      },
-     "mtime": 1797232742
+     "mtime": 1797236757
     }
    ]
   },
@@ -203,7 +203,7 @@
       },
       "front": {
        "mask": "data/낯선_여인의_키스/시안_A/front_mask.png",
-       "photo": null,
+       "photo": "data/낯선_여인의_키스/시안_A/front_photo.jpg",
        "w": 1350,
        "h": 1950,
        "title": {
@@ -247,7 +247,7 @@
       },
       "front": {
        "mask": "data/낯선_여인의_키스/시안_B-1/front_mask.png",
-       "photo": null,
+       "photo": "data/낯선_여인의_키스/시안_B-1/front_photo.jpg",
        "w": 1350,
        "h": 1950,
        "title": {
@@ -291,7 +291,7 @@
       },
       "front": {
        "mask": "data/낯선_여인의_키스/시안_B-2/front_mask.png",
-       "photo": null,
+       "photo": "data/낯선_여인의_키스/시안_B-2/front_photo.jpg",
        "w": 1350,
        "h": 1950,
        "title": {
@@ -335,7 +335,7 @@
       },
       "front": {
        "mask": "data/낯선_여인의_키스/시안_C/front_mask.png",
-       "photo": null,
+       "photo": "data/낯선_여인의_키스/시안_C/front_photo.jpg",
        "w": 1350,
        "h": 1950,
        "title": {
@@ -379,7 +379,7 @@
       },
       "front": {
        "mask": "data/낯선_여인의_키스/시안_D-1/front_mask.png",
-       "photo": null,
+       "photo": "data/낯선_여인의_키스/시안_D-1/front_photo.jpg",
        "w": 1350,
        "h": 1950,
        "title": {
@@ -423,7 +423,7 @@
       },
       "front": {
        "mask": "data/낯선_여인의_키스/시안_D-2/front_mask.png",
-       "photo": null,
+       "photo": "data/낯선_여인의_키스/시안_D-2/front_photo.jpg",
        "w": 1350,
        "h": 1950,
        "title": {

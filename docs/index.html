@@ -574,12 +574,12 @@ vec3 sampleMask(sampler2D s, vec2 uv, out vec2 g) {
       const f = faces[k];
       if (!f) return [null, null];
       const q = '?' + (v.mtime || '');
-      return Promise.all([this.tex(f.mask && f.mask + q, false), null]);
+      return Promise.all([this.tex(f.mask && f.mask + q, false), f.photo ? this.tex(f.photo + q, true) : null]);
     }));
     keys.forEach(([, s, c], i) => {
       const [m, p] = loaded[i];
       U['uMask' + s].value = m || this.blank;
-      U['uPhoto' + s].value = this.white; // 사진 대신 흰 사각형
+      U['uPhoto' + s].value = p || this.white; // 사진이 없으면 흰 사각형
     });
     const t = faces.front && faces.front.title;
     this.title = t || null;
@@ -811,8 +811,9 @@ async function loadFront(v) {
   const f = v && v.faces && v.faces.front;
   if (!f) return null;
   const q = '?' + (v.mtime || '');
-  const [mask, title] = await Promise.all([loadImage(f.mask + q), f.title ? loadImage(f.title.mask + q) : null]);
-  return { mask, title, rect: f.title ? f.title.rect : null };
+  const [mask, title, photo] = await Promise.all([loadImage(f.mask + q), f.title ? loadImage(f.title.mask + q) : null,
+    f.photo ? loadImage(f.photo + q) : null]);
+  return { mask, title, photo, rect: f.title ? f.title.rect : null };
 }
 
 // 평면 표지 카드: 표지색 + 박색 (그림자 없음)
@@ -831,6 +832,11 @@ function paintCard(face, W, opts) {
   const mask = new Uint8ClampedArray(d.data);
   paint(d.data, mask, W, Hh, null, { ...opts, flat: true });   // 미리보기 카드는 평면 (형압 음영 없음)
   g.putImageData(d, 0, 0);
+  if (face.photo) {   // 사진 텍스처는 사진 자리 밖이 흰색 → 곱하기로 사진 자리에만 보임
+    g.globalCompositeOperation = 'multiply';
+    g.drawImage(face.photo, 0, 0, W, Hh);
+    g.globalCompositeOperation = 'source-over';
+  }
   return cv;
 }
 
@@ -857,10 +863,13 @@ const FOILS = [
   { id: 'black', name: '먹박', color: '#121212', metal: 0 },
   { id: 'white', name: '백박', color: '#f3efe6', metal: 0 },
   { id: 'red', name: '적박', color: '#b3242a', metal: 0.55 },
+  { id: 'green', name: '녹박', color: '#3fb86b', metal: 0.7 },
   { id: 'blind', name: '형압만', color: null, metal: 0 },
 ];
 // 표지색은 책마다 고정 (캔버스 천)
 const BOOK_COVER = { '춘향전': '#9cc93f', '낯선 여인의 키스': '#161616' };
+// 책마다 기본 박 (책을 고를 때 적용, 공유 링크로 열면 링크의 박 유지)
+const BOOK_FOIL = { '낯선 여인의 키스': 'green' };
 const BOOK_ROT = 0.72;           // 가운데 책 기본 각도 (책등이 왼쪽에 보이도록)
 const BOOK_H = 390;              // 모델 높이 (0.5mm 단위)
 
@@ -1284,10 +1293,11 @@ function buildBookTabs() {
   for (const b of manifest.books) tabs.append(el('button', { 'data-id': b.id, onclick: () => selectBook(b.id) }, b.name));
 }
 
-async function selectBook(id) {
+async function selectBook(id, keepLook = false) {
   state.book = id;
   const b = currentBook();
   state.cover = (b && BOOK_COVER[b.name]) || '#161616';
+  if (!keepLook) state.foil = (b && BOOK_FOIL[b.name]) || 'gold';
   cardsBox.innerHTML = '';
   $$('.note', ring).forEach((n) => n.remove());
   if (b && !b.variants.length) ring.append(el('p', { class: 'note' }, '시안 준비 중'));
@@ -1471,7 +1481,7 @@ function screenshot() {
   const fromHash = readHash();
   if (fromHash) {
     Object.assign(state, fromHash.look);
-    await selectBook(fromHash.book);
+    await selectBook(fromHash.book, true);
     if (fromHash.variant) await selectVariant(fromHash.variant);
     if (fromHash.titleH && titleOrig()) { state.titleH = fromHash.titleH; apply(); }
   } else {

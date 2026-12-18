@@ -167,8 +167,9 @@ export async function loadFront(v) {
   const f = v && v.faces && v.faces.front;
   if (!f) return null;
   const q = '?' + (v.mtime || '');
-  const [mask, title] = await Promise.all([loadImage(f.mask + q), f.title ? loadImage(f.title.mask + q) : null]);
-  return { mask, title, rect: f.title ? f.title.rect : null };
+  const [mask, title, photo] = await Promise.all([loadImage(f.mask + q), f.title ? loadImage(f.title.mask + q) : null,
+    f.photo ? loadImage(f.photo + q) : null]);
+  return { mask, title, photo, rect: f.title ? f.title.rect : null };
 }
 
 // 평면 표지 카드: 표지색 + 박색 (그림자 없음)
@@ -187,6 +188,11 @@ export function paintCard(face, W, opts) {
   const mask = new Uint8ClampedArray(d.data);
   paint(d.data, mask, W, Hh, null, { ...opts, flat: true });   // 미리보기 카드는 평면 (형압 음영 없음)
   g.putImageData(d, 0, 0);
+  if (face.photo) {   // 사진 텍스처는 사진 자리 밖이 흰색 → 곱하기로 사진 자리에만 보임
+    g.globalCompositeOperation = 'multiply';
+    g.drawImage(face.photo, 0, 0, W, Hh);
+    g.globalCompositeOperation = 'source-over';
+  }
   return cv;
 }
 
